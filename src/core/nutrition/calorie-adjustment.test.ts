@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { kg, type BodyMeasurementPoint } from "@/core/body";
 import { addDays } from "@/core/dates";
 import {
+  deficitPerformanceHint,
   evaluateCalorieAdjustment,
   type CalorieAdjustmentInput,
 } from "@/core/nutrition/calorie-adjustment";
@@ -339,5 +340,241 @@ describe("evaluateCalorieAdjustment", () => {
     expect(r.trackingStartLocalDate).toBe(addDays(START, 14));
     expect(r.weekAgo!.pace).toBe("SLOW");
     expect(r.explanation).toContain("kcal/día");
+  });
+});
+
+// ── R9: el rendimiento cae tras una descarga, en déficit ────────────────────
+
+describe("R9 — rendimiento que cae tras una descarga en definición", () => {
+  /** Diez semanas perdiendo −0,4 kg/sem, al ritmo: la báscula diría R6. */
+  const DAYS = 70;
+  const today = addDays(START, DAYS - 1);
+  const steady = series(DAYS, () => -0.4 / 7);
+  const declining = { trend: "DECLINING" as const, judged: 7, declining: 3 };
+  const stable = { trend: "STABLE" as const, judged: 7, declining: 0 };
+  /** Descarga terminada hace 24 días, dentro de esta definición. */
+  const deload = addDays(today, -24);
+
+  const withPerf = (
+    perf: Partial<NonNullable<CalorieAdjustmentInput["deficitPerformance"]>>,
+    overrides: Partial<CalorieAdjustmentInput> = {},
+  ) =>
+    evaluateCalorieAdjustment(
+      input(steady, today, {
+        deficitPerformance: {
+          now: declining,
+          weekAgo: declining,
+          lastDeloadLocalDate: deload,
+          ...perf,
+        },
+        ...overrides,
+      }),
+    );
+
+  it("sin R9 la báscula diría 'vas al ritmo' (control)", () => {
+    const r = evaluateCalorieAdjustment(input(steady, today));
+    expect(r.reasonCode).toBe("ON_TRACK");
+    expect(r.ruleId).toBe("R6");
+  });
+
+  it("confirmado en dos lecturas: propone subir 150 kcal, todo en carbohidratos (R9b)", () => {
+    const r = withPerf({});
+    expect(r.action).toBe("ADJUST");
+    expect(r.ruleId).toBe("R9b");
+    expect(r.reasonCode).toBe("DEFICIT_PERFORMANCE_CONFIRMED");
+    expect(r.proposal!.deltaKcal).toBe(150);
+    expect(r.proposal!.kcal).toBe(2300);
+    expect(r.proposal!.direction).toBe("UP");
+    expect(r.proposal!.proteinG).toBe(179);
+    expect(r.proposal!.fatG).toBe(65);
+    expect(r.proposal!.carbsG).toBeGreaterThan(212);
+    // Heurística: nunca confianza alta.
+    expect(r.confidence).not.toBe("HIGH");
+    // La explicación lleva los números que la disparan.
+    expect(r.explanation).toContain("3 de 7 ejercicios");
+    expect(r.explanation).toContain("hace 24 días");
+    expect(r.explanation).toContain("9 semanas en déficit");
+    expect(r.explanation).toContain("sospecha, no un diagnóstico");
+    expect(r.explanation).toContain("seguirías en déficit");
+    expect(r.title).toBe("Subir a 2300 kcal");
+  });
+
+  it("primera lectura: avisa y espera una semana (R9)", () => {
+    const r = withPerf({ weekAgo: stable });
+    expect(r.action).toBe("HOLD");
+    expect(r.ruleId).toBe("R9");
+    expect(r.reasonCode).toBe("DEFICIT_PERFORMANCE_FIRST_READING");
+    expect(r.proposal).toBeNull();
+    expect(r.confidence).toBe("LOW");
+    expect(r.nextEligibleLocalDate).toBe(addDays(today, 7));
+    expect(r.explanation).toContain("subir 150 kcal");
+  });
+
+  it("sin descarga, la caída es asunto del motor de fatiga: no hay R9", () => {
+    const r = withPerf({ lastDeloadLocalDate: null });
+    expect(r.reasonCode).toBe("ON_TRACK");
+  });
+
+  it("descarga demasiado reciente: el rendimiento aún está volviendo", () => {
+    const r = withPerf({ lastDeloadLocalDate: addDays(today, -10) });
+    expect(r.reasonCode).toBe("ON_TRACK");
+  });
+
+  it("descarga demasiado antigua: una caída nueva es antes fatiga nueva", () => {
+    const r = withPerf({ lastDeloadLocalDate: addDays(today, -50) });
+    expect(r.reasonCode).toBe("ON_TRACK");
+  });
+
+  it("descarga anterior a esta definición: no cuenta", () => {
+    const r = withPerf({ lastDeloadLocalDate: addDays(START, -3) });
+    expect(r.reasonCode).toBe("ON_TRACK");
+  });
+
+  it("rendimiento estable: nada que decir", () => {
+    const r = withPerf({ now: stable });
+    expect(r.reasonCode).toBe("ON_TRACK");
+  });
+
+  it("demasiado pronto en la definición (< 6 semanas)", () => {
+    const early = addDays(START, 34);
+    const r = evaluateCalorieAdjustment(
+      input(
+        series(35, () => -0.4 / 7),
+        early,
+        {
+          deficitPerformance: {
+            now: declining,
+            weekAgo: declining,
+            lastDeloadLocalDate: addDays(early, -15),
+          },
+        },
+      ),
+    );
+    expect(r.daysOnPhase).toBe(34);
+    expect(r.ruleId).not.toMatch(/^R9/);
+  });
+
+  it("si la báscula no confirma pérdida, no hay déficit al que culpar", () => {
+    const flat = series(DAYS, (i) => (i < 28 ? -0.4 / 7 : 0));
+    const r = evaluateCalorieAdjustment(
+      input(flat, today, {
+        deficitPerformance: {
+          now: declining,
+          weekAgo: declining,
+          lastDeloadLocalDate: deload,
+        },
+      }),
+    );
+    expect(r.ruleId).not.toMatch(/^R9/);
+    expect(r.proposal?.direction).not.toBe("UP");
+  });
+
+  it("ya subiste tras la descarga: no propone otro pellizco (R9c)", () => {
+    const raisedOn = addDays(deload, 3);
+    const r = withPerf(
+      {},
+      { lastChange: { localDate: raisedOn, direction: "UP" } },
+    );
+    expect(r.action).toBe("HOLD");
+    expect(r.ruleId).toBe("R9c");
+    expect(r.reasonCode).toBe("DEFICIT_PERFORMANCE_ALREADY_RAISED");
+    expect(r.explanation).toContain("Ya subiste las calorías hace 21 días");
+    expect(r.explanation).toContain("cerrar la definición");
+  });
+
+  it("una subida ANTERIOR a la descarga no cuenta como intento", () => {
+    const r = withPerf(
+      {},
+      { lastChange: { localDate: addDays(START, 20), direction: "UP" } },
+    );
+    expect(r.ruleId).toBe("R9b");
+    expect(r.proposal!.deltaKcal).toBe(150);
+  });
+
+  it("un recorte reciente impone su enfriamiento (R3)", () => {
+    const r = withPerf(
+      {},
+      { lastChange: { localDate: addDays(today, -3), direction: "DOWN" } },
+    );
+    expect(r.reasonCode).toBe("COOLDOWN");
+    expect(r.proposal).toBeNull();
+  });
+
+  it("'ahora no' la silencia una semana", () => {
+    const r = withPerf({}, { lastRejectedLocalDate: addDays(today, -2) });
+    expect(r.reasonCode).toBe("SNOOZED");
+  });
+
+  it("si comes por debajo del objetivo, primero comer el que hay (R2)", () => {
+    const intake = Array.from({ length: 28 }, (_, i) => ({
+      localDate: addDays(today, -i),
+      kcal: 1800,
+      proteinG: 170,
+    }));
+    const r = withPerf({}, { intake });
+    expect(r.reasonCode).toBe("ADHERENCE_GAP");
+    expect(r.proposal).toBeNull();
+  });
+});
+
+describe("deficitPerformanceHint — el aviso de R9 en /train", () => {
+  const DAYS = 70;
+  const today = addDays(START, DAYS - 1);
+  const steady = series(DAYS, () => -0.4 / 7);
+  const declining = { trend: "DECLINING" as const, judged: 7, declining: 3 };
+  const run = (
+    perf: Partial<NonNullable<CalorieAdjustmentInput["deficitPerformance"]>>,
+    overrides: Partial<CalorieAdjustmentInput> = {},
+  ) =>
+    evaluateCalorieAdjustment(
+      input(steady, today, {
+        deficitPerformance: {
+          now: declining,
+          weekAgo: declining,
+          lastDeloadLocalDate: addDays(today, -24),
+          ...perf,
+        },
+        ...overrides,
+      }),
+    );
+
+  it("confirmado: cita los números y la propuesta, y deja la decisión en Progreso", () => {
+    const r = run({});
+    expect(r.deficitPerformance).toMatchObject({
+      daysSinceDeload: 24,
+      declining: 3,
+      judged: 7,
+      weeksOnPhase: 9,
+    });
+    const hint = deficitPerformanceHint(r);
+    expect(hint).toContain("hace 24 días");
+    expect(hint).toContain("3 de 7 ejercicios");
+    expect(hint).toContain("9 semanas en déficit");
+    expect(hint).toContain("subir a 2300 kcal");
+    expect(hint).toContain("tú decides");
+  });
+
+  it("primera lectura: avisa de que la propuesta llegará", () => {
+    const hint = deficitPerformanceHint(run({ weekAgo: null }));
+    expect(hint).toContain("la semana que viene");
+  });
+
+  it("ya subiste: sugiere valorar cerrar la definición", () => {
+    const r = run(
+      {},
+      { lastChange: { localDate: addDays(today, -10), direction: "UP" } },
+    );
+    expect(r.reasonCode).toBe("DEFICIT_PERFORMANCE_ALREADY_RAISED");
+    expect(deficitPerformanceHint(r)).toContain("cerrar la definición");
+  });
+
+  it("sin R9 no hay aviso, tampoco si R9b queda frenada por 'ahora no'", () => {
+    expect(
+      deficitPerformanceHint(run({ lastDeloadLocalDate: null })),
+    ).toBeNull();
+    const snoozed = run({}, { lastRejectedLocalDate: addDays(today, -2) });
+    expect(snoozed.reasonCode).toBe("SNOOZED");
+    expect(deficitPerformanceHint(snoozed)).toBeNull();
+    expect(deficitPerformanceHint(null)).toBeNull();
   });
 });

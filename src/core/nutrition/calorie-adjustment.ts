@@ -15,8 +15,10 @@ import {
   type AdjustmentReasonCode,
   type CalorieAdjustment,
   type CalorieAdjustmentInput,
+  type DeficitPerformanceNumbers,
   type KcalDirection,
   type PaceReading,
+  type PerformanceSnapshot,
   type ProposedTarget,
   CALORIE_ADJUSTMENT_VERSION,
   INSUFFICIENT_REASON,
@@ -34,9 +36,12 @@ export type {
   AdjustmentReasonCode,
   CalorieAdjustment,
   CalorieAdjustmentInput,
+  DeficitPerformanceInput,
+  DeficitPerformanceNumbers,
   KcalDirection,
   NutritionTargetSnapshot,
   PaceReading,
+  PerformanceSnapshot,
   ProposedTarget,
 } from "@/core/nutrition/adjustment-common";
 
@@ -140,6 +145,106 @@ function readPace(
     pace,
   };
 }
+
+// ── R9: rendimiento que cae tras una descarga, en déficit ───────────────────
+
+/**
+ * Lo que R9 concluye, si aplica. `null` = la regla no tiene nada que decir y
+ * mandan las reglas de la báscula.
+ */
+type DeficitPerformanceVerdict =
+  | { kind: "FIRST_READING"; numbers: DeficitPerformanceNumbers }
+  | { kind: "CONFIRMED"; numbers: DeficitPerformanceNumbers }
+  | {
+      kind: "ALREADY_RAISED";
+      numbers: DeficitPerformanceNumbers;
+      raisedOn: string;
+    };
+
+/**
+ * R9. Las condiciones van TODAS juntas, y cada una cierra una explicación
+ * alternativa a "te falta energía":
+ *
+ *  · definición de al menos `minDaysOnPhase` días: al principio el entreno
+ *    oscila por glucógeno y agua, no por energía;
+ *  · la báscula CONFIRMA que pierdes peso (todo el margen por debajo de cero):
+ *    si no, no hay déficit que culpar —y si estás estancado, R7 pide lo
+ *    contrario—;
+ *  · el rendimiento está cayendo (motor de rendimiento: varias variantes en
+ *    retroceso, nunca una sesión mala);
+ *  · hiciste una descarga dentro de esta definición, terminó hace entre
+ *    `minDaysSinceDeload` y `maxDaysSinceDeload` días y no lo ha arreglado:
+ *    la fatiga acumulada, que es la explicación por defecto, ya se trató.
+ *
+ * Y, como toda regla del ajuste, se confirma en dos lecturas separadas
+ * `confirmationLagDays`: la primera solo avisa.
+ *
+ * Una subida por descarga: si ya subiste las calorías después de esa descarga
+ * y sigue cayendo, no se propone otro pellizco (sería trinquetear el déficit
+ * hasta deshacerlo sin decirlo). Se dice, y la decisión de salir de la
+ * definición es de la persona.
+ */
+function evaluateDeficitPerformance(
+  input: CalorieAdjustmentInput,
+  now: PaceReading,
+  daysOnPhase: number,
+  config: AdjustmentConfig,
+): DeficitPerformanceVerdict | null {
+  const perf = input.deficitPerformance;
+  const goal = input.goal;
+  if (!perf || goal === null) return null;
+  const cfg = config.calorieAdjustment.deficitPerformance;
+
+  if (daysOnPhase < cfg.minDaysOnPhase) return null;
+  // Sin pérdida confirmada no hay déficit al que atribuir nada. Excesiva y
+  // estancada tienen sus propias reglas (R5 ya sube; R7 pide bajar).
+  if (!(now.ciHighKgPerWeek < 0)) return null;
+  if (now.pace === "STALLED" || now.pace === "EXCESSIVE") return null;
+  if (perf.now.trend !== "DECLINING") return null;
+
+  const deload = perf.lastDeloadLocalDate;
+  if (deload === null || deload < goal.startDate) return null;
+  const daysSinceDeload = diffDays(deload, input.todayLocalDate);
+  if (
+    daysSinceDeload < cfg.minDaysSinceDeload ||
+    daysSinceDeload > cfg.maxDaysSinceDeload
+  ) {
+    return null;
+  }
+
+  const snapshot = (p: PerformanceSnapshot) => ({
+    judged: p.judged,
+    declining: p.declining,
+  });
+  const numbers: DeficitPerformanceNumbers = {
+    ...snapshot(perf.now),
+    deloadLocalDate: deload,
+    daysSinceDeload,
+    weeksOnPhase: Math.floor(daysOnPhase / 7),
+    weekAgo: perf.weekAgo ? snapshot(perf.weekAgo) : null,
+  };
+
+  const last = input.lastChange;
+  if (last !== null && last.direction === "UP" && last.localDate > deload) {
+    return { kind: "ALREADY_RAISED", numbers, raisedOn: last.localDate };
+  }
+  if (perf.weekAgo?.trend !== "DECLINING") {
+    return { kind: "FIRST_READING", numbers };
+  }
+  return { kind: "CONFIRMED", numbers };
+}
+
+/** "3 de 7 ejercicios" */
+const fallingTxt = (n: { declining: number; judged: number }) =>
+  `${n.declining} de ${n.judged} ejercicios`;
+
+/** La frase que ancla R9 en sus números: caída, descarga y semanas de déficit. */
+function deficitPerformanceTxt(n: DeficitPerformanceNumbers): string {
+  return `Pero tu rendimiento está cayendo (${fallingTxt(n)} van hacia atrás) y no es solo fatiga acumulada: hiciste una descarga que terminó hace ${n.daysSinceDeload} días y el rendimiento no ha vuelto. Llevas ${n.weeksOnPhase} semanas en déficit.`;
+}
+
+const HEURISTIC_TXT =
+  "Es una sospecha, no un diagnóstico: el sueño y el estrés también hunden el rendimiento. Pero con la fatiga ya descartada por la descarga, lo más probable es que te falte energía para entrenar.";
 
 // ── Motor ───────────────────────────────────────────────────────────────────
 
@@ -318,73 +423,112 @@ export function evaluateLossAdjustment(
   let direction: KcalDirection;
   let adjustRule: string;
   let adjustCode: AdjustmentReasonCode;
+  let stepKcal: number = cfg.stepKcal;
 
-  switch (now.pace) {
-    case "ON_TRACK":
-      return holdWith(
-        "R6",
-        "ON_TRACK",
-        "Vas al ritmo: no toques nada",
-        "Está dentro de la banda buena (60–140 % del objetivo). Mantener es lo correcto.",
-      );
-    case "SLOW":
-      return holdWith(
-        "R6b",
-        "SLIGHTLY_SLOW",
-        "Algo lento, pero sin motivo para ajustar",
-        "Un poco por debajo de la banda buena, no lo bastante para cambiar nada. Lo vigilo la semana que viene.",
-      );
-    case "FAST":
-      return holdWith(
-        "R8",
-        "SLIGHTLY_FAST",
-        losing
-          ? "Vas algo más rápido de lo previsto"
-          : "Subes algo más rápido de lo previsto",
-        "No es suficiente para cambiar el objetivo. Si notas el entreno o la energía claramente peor, dímelo con un check-in.",
-      );
-    case "UNCONFIRMED_SLOW":
-    case "UNCONFIRMED_FAST":
-      return holdWith(
-        "R1b",
-        now.pace,
-        now.pace === "UNCONFIRMED_SLOW"
-          ? "Parece lento, pero aún no está claro"
-          : "Parece rápido, pero aún no está claro",
-        `Con los pesajes actuales el margen de error todavía admite que vayas a tu ritmo (${targetTxt}). Ajustar ahora sería reaccionar al ruido. Pesarte más a menudo estrecha ese margen.`,
-      );
-    case "STALLED":
-      direction = losing ? "DOWN" : "UP";
-      if (weekAgo?.pace !== "STALLED") {
+  // R9 va ANTES que las reglas de banda: con la báscula al ritmo, R6 diría
+  // "no toques nada" justo cuando el entreno está pidiendo energía.
+  const deficitPerf = evaluateDeficitPerformance(
+    input,
+    now,
+    daysOnPhase,
+    config,
+  );
+  if (deficitPerf?.kind === "FIRST_READING") {
+    return holdWith(
+      "R9",
+      "DEFICIT_PERFORMANCE_FIRST_READING",
+      "Tu rendimiento cae pese a la descarga",
+      `${deficitPerformanceTxt(deficitPerf.numbers)} ${HEURISTIC_TXT} Nunca ajusto por una sola lectura: si dentro de ${cfg.confirmationLagDays} días sigue igual, te propondré subir ${cfg.deficitPerformance.stepKcal} kcal.`,
+      {
+        confidence: "LOW",
+        nextEligibleLocalDate: addDays(today, cfg.confirmationLagDays),
+        deficitPerformance: deficitPerf.numbers,
+      },
+    );
+  }
+  if (deficitPerf?.kind === "ALREADY_RAISED") {
+    return holdWith(
+      "R9c",
+      "DEFICIT_PERFORMANCE_ALREADY_RAISED",
+      "Ya subiste las calorías tras la descarga",
+      `${deficitPerformanceTxt(deficitPerf.numbers)} Ya subiste las calorías hace ${diffDays(deficitPerf.raisedOn, today)} días, después de esa descarga, así que no te propongo otro pellizco: ir subiendo de poco en poco acabaría con el déficit sin decírtelo. Si el rendimiento sigue cayendo, plantéate cerrar la definición y pasar unas semanas a mantenimiento; eso lo decides tú, en Ciclo.`,
+      { confidence: "LOW", deficitPerformance: deficitPerf.numbers },
+    );
+  }
+
+  if (deficitPerf?.kind === "CONFIRMED") {
+    direction = "UP";
+    adjustRule = "R9b";
+    adjustCode = "DEFICIT_PERFORMANCE_CONFIRMED";
+    stepKcal = cfg.deficitPerformance.stepKcal;
+  } else {
+    switch (now.pace) {
+      case "ON_TRACK":
         return holdWith(
-          "R7",
-          "STALLED_FIRST_WEEK",
-          "Te has frenado: lo confirmo la semana que viene",
-          `Es la primera lectura que lo dice con seguridad. Nunca ajusto por una sola semana: si dentro de ${cfg.confirmationLagDays} días sigue igual, te propondré ${losing ? "bajar" : "subir"} ${cfg.stepKcal} kcal.`,
-          { nextEligibleLocalDate: addDays(today, cfg.confirmationLagDays) },
+          "R6",
+          "ON_TRACK",
+          "Vas al ritmo: no toques nada",
+          "Está dentro de la banda buena (60–140 % del objetivo). Mantener es lo correcto.",
         );
-      }
-      adjustRule = "R7b";
-      adjustCode = "STALLED_CONFIRMED";
-      break;
-    case "EXCESSIVE":
-      direction = losing ? "UP" : "DOWN";
-      if (weekAgo?.pace !== "EXCESSIVE") {
+      case "SLOW":
         return holdWith(
-          "R5",
-          "EXCESSIVE_FIRST_WEEK",
-          losing ? "Estás bajando muy rápido" : "Estás subiendo muy rápido",
-          `Si se repite dentro de ${cfg.confirmationLagDays} días, te propondré ${losing ? "subir" : "bajar"} ${cfg.stepKcal} kcal${losing ? " para proteger el músculo y el rendimiento" : " para que lo que ganes no sea sobre todo grasa"}.`,
-          { nextEligibleLocalDate: addDays(today, cfg.confirmationLagDays) },
+          "R6b",
+          "SLIGHTLY_SLOW",
+          "Algo lento, pero sin motivo para ajustar",
+          "Un poco por debajo de la banda buena, no lo bastante para cambiar nada. Lo vigilo la semana que viene.",
         );
-      }
-      adjustRule = "R5";
-      adjustCode = "EXCESSIVE_CONFIRMED";
-      break;
-    default:
-      // Las lecturas de banda son de mantenimiento y recomposición: `readPace`
-      // nunca las produce aquí. Si llegaran, lo prudente es no tocar nada.
-      return holdWith("R6", "ON_TRACK", "Sin cambios", "");
+      case "FAST":
+        return holdWith(
+          "R8",
+          "SLIGHTLY_FAST",
+          losing
+            ? "Vas algo más rápido de lo previsto"
+            : "Subes algo más rápido de lo previsto",
+          "No es suficiente para cambiar el objetivo. Si notas el entreno o la energía claramente peor, dímelo con un check-in.",
+        );
+      case "UNCONFIRMED_SLOW":
+      case "UNCONFIRMED_FAST":
+        return holdWith(
+          "R1b",
+          now.pace,
+          now.pace === "UNCONFIRMED_SLOW"
+            ? "Parece lento, pero aún no está claro"
+            : "Parece rápido, pero aún no está claro",
+          `Con los pesajes actuales el margen de error todavía admite que vayas a tu ritmo (${targetTxt}). Ajustar ahora sería reaccionar al ruido. Pesarte más a menudo estrecha ese margen.`,
+        );
+      case "STALLED":
+        direction = losing ? "DOWN" : "UP";
+        if (weekAgo?.pace !== "STALLED") {
+          return holdWith(
+            "R7",
+            "STALLED_FIRST_WEEK",
+            "Te has frenado: lo confirmo la semana que viene",
+            `Es la primera lectura que lo dice con seguridad. Nunca ajusto por una sola semana: si dentro de ${cfg.confirmationLagDays} días sigue igual, te propondré ${losing ? "bajar" : "subir"} ${cfg.stepKcal} kcal.`,
+            { nextEligibleLocalDate: addDays(today, cfg.confirmationLagDays) },
+          );
+        }
+        adjustRule = "R7b";
+        adjustCode = "STALLED_CONFIRMED";
+        break;
+      case "EXCESSIVE":
+        direction = losing ? "UP" : "DOWN";
+        if (weekAgo?.pace !== "EXCESSIVE") {
+          return holdWith(
+            "R5",
+            "EXCESSIVE_FIRST_WEEK",
+            losing ? "Estás bajando muy rápido" : "Estás subiendo muy rápido",
+            `Si se repite dentro de ${cfg.confirmationLagDays} días, te propondré ${losing ? "subir" : "bajar"} ${cfg.stepKcal} kcal${losing ? " para proteger el músculo y el rendimiento" : " para que lo que ganes no sea sobre todo grasa"}.`,
+            { nextEligibleLocalDate: addDays(today, cfg.confirmationLagDays) },
+          );
+        }
+        adjustRule = "R5";
+        adjustCode = "EXCESSIVE_CONFIRMED";
+        break;
+      default:
+        // Las lecturas de banda son de mantenimiento y recomposición: `readPace`
+        // nunca las produce aquí. Si llegaran, lo prudente es no tocar nada.
+        return holdWith("R6", "ON_TRACK", "Sin cambios", "");
+    }
   }
 
   // ── R2: adherencia. Solo con registro suficiente: sin datos no se presume
@@ -443,9 +587,7 @@ export function evaluateLossAdjustment(
 
   // ── Propuesta ──
   let newKcal =
-    direction === "DOWN"
-      ? current.kcal - cfg.stepKcal
-      : current.kcal + cfg.stepKcal;
+    direction === "DOWN" ? current.kcal - stepKcal : current.kcal + stepKcal;
   let clampedToFloor = false;
   if (direction === "DOWN") {
     if (current.kcal <= floorKcal) {
@@ -475,12 +617,26 @@ export function evaluateLossAdjustment(
   const kgPerWeekShift =
     (Math.abs(proposal.deltaKcal) * 7) / config.kcalPerKgBodyweight;
   const verb = direction === "DOWN" ? "Bajar" : "Subir";
-  const weekAgoTxt = `Hace una semana la lectura ya decía lo mismo (${kgFmt(weekAgo!.observedKgPerWeek)} kg/semana).`;
+  const weekAgoTxt =
+    weekAgo !== null
+      ? `Hace una semana la lectura ya decía lo mismo (${kgFmt(weekAgo.observedKgPerWeek)} kg/semana).`
+      : "";
   const why =
-    adjustCode === "STALLED_CONFIRMED"
-      ? `Con ese margen, incluso en el mejor caso vas por debajo del objetivo, y no es una semana suelta. ${weekAgoTxt}`
-      : `Con ese margen, incluso en el caso más lento vas por encima de lo previsto, y no es una semana suelta. ${weekAgoTxt}`;
-  const effect = `${verb} ${kcalFmt(Math.abs(proposal.deltaKcal))} kcal al día equivale a unos ${kgFmt(kgPerWeekShift)} kg/semana ${direction === "DOWN" ? "más de pérdida" : "menos de pérdida"}, saliendo todo de los carbohidratos: la proteína (${proposal.proteinG} g) y la grasa (${proposal.fatG} g) se quedan como están.`;
+    deficitPerf?.kind === "CONFIRMED"
+      ? `${deficitPerformanceTxt(deficitPerf.numbers)} Hace ${cfg.confirmationLagDays} días ya caía (${fallingTxt(deficitPerf.numbers.weekAgo!)}), así que no es una semana suelta. ${HEURISTIC_TXT}`
+      : adjustCode === "STALLED_CONFIRMED"
+        ? `Con ese margen, incluso en el mejor caso vas por debajo del objetivo, y no es una semana suelta. ${weekAgoTxt}`
+        : `Con ese margen, incluso en el caso más lento vas por encima de lo previsto, y no es una semana suelta. ${weekAgoTxt}`;
+  // R9: decir si con la subida sigues en déficit, solo cuando la tendencia
+  // lo respalda; si no, no se promete nada.
+  const stillLosing = now.observedKgPerWeek + kgPerWeekShift < 0;
+  const deficitTail =
+    deficitPerf?.kind === "CONFIRMED"
+      ? stillLosing
+        ? ` Con tu tendencia actual seguirías en déficit, solo algo más despacio: la definición no se rompe, se le da al entreno lo que pide. Los carbohidratos son lo que alimenta el entrenamiento.`
+        : ` Los carbohidratos son lo que alimenta el entrenamiento.`
+      : "";
+  const effect = `${verb} ${kcalFmt(Math.abs(proposal.deltaKcal))} kcal al día equivale a unos ${kgFmt(kgPerWeekShift)} kg/semana ${direction === "DOWN" ? "más de pérdida" : "menos de pérdida"}, saliendo todo de los carbohidratos: la proteína (${proposal.proteinG} g) y la grasa (${proposal.fatG} g) se quedan como están.${deficitTail}`;
   const effectGain = `${verb} ${kcalFmt(Math.abs(proposal.deltaKcal))} kcal al día equivale a unos ${kgFmt(kgPerWeekShift)} kg/semana ${direction === "UP" ? "más de ganancia" : "menos de ganancia"}, ajustando solo los carbohidratos.`;
   const floorTxt = clampedToFloor
     ? ` El paso se ha recortado para no bajar de tu mínimo de seguridad (${kcalFmt(floorKcal)} kcal).`
@@ -495,8 +651,13 @@ export function evaluateLossAdjustment(
   // Confianza: sin registro de ingesta nunca HIGH; MEDIUM solo si las dos
   // lecturas son al menos de precisión media. Con registro que confirma la
   // adherencia, HIGH si las dos lecturas lo son.
+  // R9 es una heurística: como mucho MEDIUM, y solo si la báscula que
+  // confirma el déficit es al menos de precisión media.
   const rank = { LOW: 0, MEDIUM: 1, HIGH: 2 } as const;
-  const minRank = Math.min(rank[now.confidence], rank[weekAgo!.confidence]);
+  const minRank =
+    weekAgo !== null && deficitPerf?.kind !== "CONFIRMED"
+      ? Math.min(rank[now.confidence], rank[weekAgo.confidence])
+      : Math.min(rank[now.confidence], 1);
   const confidence: BodyConfidence =
     adherence !== null && minRank === 2
       ? "HIGH"
@@ -515,5 +676,38 @@ export function evaluateLossAdjustment(
     explanation: `${readingTxt} ${why} ${losing ? effect : effectGain}${floorTxt}${adherenceTxt}`,
     proposal,
     adherence,
+    ...(deficitPerf?.kind === "CONFIRMED"
+      ? { deficitPerformance: deficitPerf.numbers }
+      : {}),
   };
+}
+
+/**
+ * Aviso corto para la tarjeta de recuperación de `/train` cuando R9 tiene algo
+ * que decir. El rendimiento se mira ahí, así que es ahí donde la persona tiene
+ * que enterarse de que la caída puede no ser fatiga. La decisión sigue en
+ * `/progress` (tarjeta Calorías): esto solo avisa y remite.
+ *
+ * `null` = R9 no se ha disparado y la tarjeta no dice nada de nutrición.
+ */
+export function deficitPerformanceHint(
+  adjustment: CalorieAdjustment | null,
+): string | null {
+  const n = adjustment?.deficitPerformance;
+  if (!adjustment || !n) return null;
+  const facts = `Tu descarga terminó hace ${n.daysSinceDeload} días y el rendimiento sigue cayendo (${fallingTxt(n)} van hacia atrás) tras ${n.weeksOnPhase} semanas en déficit. Puede que no sea fatiga sino falta de energía, aunque el sueño y el estrés también influyen.`;
+  switch (adjustment.reasonCode) {
+    case "DEFICIT_PERFORMANCE_FIRST_READING":
+      return `${facts} Si la semana que viene sigue igual, te propondré subir calorías en Progreso.`;
+    case "DEFICIT_PERFORMANCE_CONFIRMED":
+      return adjustment.proposal
+        ? `${facts} En Progreso tienes una propuesta para subir a ${kcalFmt(adjustment.proposal.kcal)} kcal: tú decides.`
+        : null;
+    case "DEFICIT_PERFORMANCE_ALREADY_RAISED":
+      return `${facts} Ya subiste las calorías después de la descarga: si sigue cayendo, valora cerrar la definición.`;
+    default:
+      // R2, R3 o "ahora no" pueden frenar la propuesta de R9b: la tarjeta de
+      // Calorías explica por qué, y aquí no se repite.
+      return null;
+  }
 }

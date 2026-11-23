@@ -292,25 +292,56 @@ async function accumulationWeeks(
     const gap = diffDays(dates[i - 1].localDate, dates[i].localDate);
     if (gap >= FATIGUE.ACCUMULATION_RESET_GAP_DAYS) anchor = dates[i].localDate;
   }
-  // Hace falta una TANDA de sesiones marcadas, no una suelta: una sola sesión
-  // etiquetada no puede borrar diez semanas de acumulación.
-  if (deloadDates.length > 0) {
-    const ultima = deloadDates[0].localDate;
-    const tanda = deloadDates.filter(
-      (d) =>
-        diffDays(d.localDate, ultima) < FATIGUE.DELOAD_DETECTION.WINDOW_DAYS,
-    );
-    if (
-      tanda.length >= FATIGUE.DELOAD_DETECTION.MIN_SESSIONS_TO_RESET &&
-      ultima > anchor
-    ) {
-      anchor = ultima;
-    }
-  }
+  const ultima = lastDeloadBlockEnd(deloadDates);
+  if (ultima !== null && ultima > anchor) anchor = ultima;
 
   // Un parón que sigue abierto hoy también cuenta.
   const sinceLast = diffDays(dates[dates.length - 1].localDate, todayLocalDate);
   if (sinceLast >= FATIGUE.ACCUMULATION_RESET_GAP_DAYS) return 0;
 
   return Math.max(0, Math.floor(diffDays(anchor, todayLocalDate) / 7));
+}
+
+/**
+ * Último día de la última descarga EJECUTADA, o `null`.
+ *
+ * Hace falta una TANDA de sesiones marcadas, no una suelta: una sola sesión
+ * etiquetada no puede borrar diez semanas de acumulación ni hacer pasar un mal
+ * día por "ya descargaste". `dates` va de la más reciente a la más antigua.
+ */
+function lastDeloadBlockEnd(
+  dates: readonly { localDate: string }[],
+): string | null {
+  if (dates.length === 0) return null;
+  const ultima = dates[0].localDate;
+  const tanda = dates.filter(
+    (d) => diffDays(d.localDate, ultima) < FATIGUE.DELOAD_DETECTION.WINDOW_DAYS,
+  );
+  return tanda.length >= FATIGUE.DELOAD_DETECTION.MIN_SESSIONS_TO_RESET
+    ? ultima
+    : null;
+}
+
+/**
+ * Último día de la última descarga ejecutada hasta `todayLocalDate`, con la
+ * misma definición de "descarga" que usa el contador de acumulación. La lee el
+ * ajuste calórico (R9): una caída de rendimiento DESPUÉS de descargar apunta a
+ * la energía antes que a la fatiga.
+ */
+export async function findLastDeloadLocalDate(
+  profileId: string,
+  todayLocalDate: string,
+): Promise<string | null> {
+  const dates = await prisma.workoutSession.findMany({
+    where: {
+      status: "COMPLETED",
+      weekKind: "DELOAD",
+      localDate: { lte: todayLocalDate },
+      mesocycle: { program: PROGRAM_SCOPE(profileId) },
+    },
+    orderBy: { localDate: "desc" },
+    select: { localDate: true },
+    take: 20,
+  });
+  return lastDeloadBlockEnd(dates);
 }

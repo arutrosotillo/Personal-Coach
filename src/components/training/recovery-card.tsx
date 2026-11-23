@@ -1,4 +1,5 @@
-import { AlertTriangle, Activity } from "lucide-react";
+import { AlertTriangle, Activity, Utensils } from "lucide-react";
+import Link from "next/link";
 
 import type { FatigueAssessment } from "@/core/training/fatigue";
 import { Badge } from "@/components/ui/badge";
@@ -10,6 +11,11 @@ import { cn } from "@/lib/utils";
  *
  * Es ADVISORY: no hay ningún botón que aplique nada al programa. Muestra la
  * decisión, las señales que la disparan con sus números, y el plan sugerido.
+ *
+ * `nutritionHint` (R9 del ajuste calórico): si el rendimiento cae DESPUÉS de una
+ * descarga estando en definición, la caída puede no ser fatiga sino energía.
+ * Va antes del plan de descarga porque matiza justo eso, y remite a Progreso,
+ * que es donde se decide.
  */
 
 const LEVEL_LABEL: Record<FatigueAssessment["level"], string> = {
@@ -25,7 +31,13 @@ const CONFIDENCE_LABEL = {
   HIGH: "confianza alta",
 } as const;
 
-export function RecoveryCard({ fatigue }: { fatigue: FatigueAssessment }) {
+export function RecoveryCard({
+  fatigue,
+  nutritionHint = null,
+}: {
+  fatigue: FatigueAssessment;
+  nutritionHint?: string | null;
+}) {
   const recommended = fatigue.decision === "DELOAD_RECOMMENDED";
   const painAction = fatigue.jointPain.level === "ACTION";
 
@@ -84,6 +96,24 @@ export function RecoveryCard({ fatigue }: { fatigue: FatigueAssessment }) {
               </li>
             ))}
           </ul>
+        ) : null}
+
+        {nutritionHint ? (
+          <div className="mt-3 rounded-lg border border-sky-500/40 p-3">
+            <p className="flex items-center gap-2 text-sm font-medium">
+              <Utensils className="size-4 shrink-0" aria-hidden />
+              ¿Fatiga o falta de energía?
+            </p>
+            <p className="text-muted-foreground mt-1 text-xs">
+              {nutritionHint}
+            </p>
+            <Link
+              href="/progress"
+              className="mt-2 inline-flex min-h-11 items-center text-sm font-medium underline underline-offset-4"
+            >
+              Ver Calorías en Progreso
+            </Link>
+          </div>
         ) : null}
 
         {fatigue.plan ? (

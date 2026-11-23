@@ -25,7 +25,7 @@ const { prisma } = await import("@/server/db");
 const { runSeed } = await import("../../prisma/seed/run-seed");
 const { completeOnboarding } =
   await import("@/server/services/onboarding.service");
-const { getTrainingContext } =
+const { findLastDeloadLocalDate, getTrainingContext } =
   await import("@/server/repositories/training-context.repo");
 
 // Todas estas suites prueban el comportamiento del dominio con UN usuario.
@@ -197,5 +197,47 @@ describe("exposiciones: se acotan por número, no por días", () => {
     });
     const ctx = await getTrainingContext(profileId, addDays(TODAY, -28), TODAY);
     expect(ctx.variants.map((v) => v.variantId)).not.toContain(vieja.id);
+  });
+});
+
+describe("última descarga ejecutada (la lee el ajuste calórico, R9)", () => {
+  async function deloadSession(localDate: string): Promise<void> {
+    const id = await seedCompletedSessionWithSets(prisma, {
+      mesocycleId: activeMesocycleId,
+      variantId,
+      localDate,
+      plannedSets: 4,
+      sets: [{ setNumber: 1, weightKg: 60, reps: 10, rir: 3 }],
+    });
+    await prisma.workoutSession.update({
+      where: { id },
+      data: { weekKind: "DELOAD" },
+    });
+  }
+
+  it("sin descargas no hay fecha", async () => {
+    expect(await findLastDeloadLocalDate(profileId, TODAY)).toBeNull();
+  });
+
+  it("una sesión suelta marcada no es una descarga; una tanda sí", async () => {
+    await deloadSession(addDays(TODAY, -30));
+    expect(await findLastDeloadLocalDate(profileId, TODAY)).toBeNull();
+
+    await deloadSession(addDays(TODAY, -27));
+    expect(await findLastDeloadLocalDate(profileId, TODAY)).toBe(
+      addDays(TODAY, -27),
+    );
+  });
+
+  it("no ve sesiones por delante del día evaluado", async () => {
+    await deloadSession(addDays(TODAY, 3));
+    await deloadSession(addDays(TODAY, 5));
+    expect(await findLastDeloadLocalDate(profileId, TODAY)).toBe(
+      addDays(TODAY, -27),
+    );
+    // Evaluado desde antes de la tanda, tampoco existe.
+    expect(
+      await findLastDeloadLocalDate(profileId, addDays(TODAY, -28)),
+    ).toBeNull();
   });
 });

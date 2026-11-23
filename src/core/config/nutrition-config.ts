@@ -92,6 +92,42 @@ export const NUTRITION_CONFIG = {
      * hay—. [HEURÍSTICA] spec §6: "buena" ≤ 10 %.
      */
     adherenceToleranceFraction: 0.1,
+
+    /**
+     * R9 (definición): el rendimiento cae DESPUÉS de una descarga y sigues en
+     * déficit → proponer subir calorías. [HEURÍSTICA] Una descarga es la
+     * respuesta a la fatiga acumulada; si ya la hiciste y el rendimiento sigue
+     * cayendo mientras la báscula confirma que pierdes peso, la fatiga explica
+     * menos y la falta de energía, más. No es un diagnóstico (sueño y estrés
+     * también cuentan), y por eso la regla es estrecha y nunca sale con
+     * confianza alta. docs/NUTRITION_ENGINE.md §5.3.
+     */
+    deficitPerformance: {
+      /**
+       * Días mínimos en la definición. Al principio de un déficit el
+       * rendimiento oscila por glucógeno y agua; la falta de energía que esta
+       * regla busca es la que se acumula semanas.
+       */
+      minDaysOnPhase: 42,
+      /**
+       * La descarga tiene que haber terminado hace al menos esto: es lo que
+       * tarda el rendimiento en volver tras ella. Coincide con la ventana en
+       * la que el motor de rendimiento no declara caída por la descarga.
+       */
+      minDaysSinceDeload: 14,
+      /**
+       * …y como mucho esto. Con una descarga más antigua, una caída nueva es
+       * antes fatiga nueva que falta de energía: eso lo cubre el motor de
+       * fatiga, que recomendará otra descarga.
+       */
+      maxDaysSinceDeload: 42,
+      /**
+       * Paso de la subida. Mayor que el de 100 kcal de la báscula —la señal es
+       * el rendimiento, no el peso—, pero dentro del máximo de 150 del spec
+       * (§5): suficiente para notarse en el entreno sin salir del déficit.
+       */
+      stepKcal: 150,
+    },
   },
 
   /**

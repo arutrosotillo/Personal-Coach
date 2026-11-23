@@ -450,6 +450,17 @@ export const PHILOSOPHY: PhilosophySection[] = [
         citations: ["bosquet2007", "coleman2024"],
       },
       {
+        id: "descarga-y-deficit",
+        title:
+          "Si tras la descarga sigues cayendo en definición, quizá falta energía",
+        summary:
+          "Estando en déficit, si el rendimiento cae, hiciste una descarga y no ha vuelto, la app sospecha de la energía y te propone subir 150 kcal, todo en carbohidratos. Es una sospecha etiquetada como tal, nunca un diagnóstico, y la aceptas o no.",
+        detail:
+          "Hace falta todo a la vez: llevar al menos 6 semanas en la definición; que la báscula confirme que sigues perdiendo peso (si no, no hay déficit al que culpar); que el rendimiento caiga en varios ejercicios, en dos lecturas separadas una semana; y que la descarga de esta definición terminara hace entre 2 y 6 semanas. Con la fatiga acumulada ya tratada, lo que queda más a mano es la energía, aunque el sueño y el estrés también pueden explicarlo. Solo una subida por descarga: si ya subiste las calorías después de ella y sigue cayendo, la app no te propone otro pellizco, te dice que valores cerrar la definición. Sin descarga previa, la caída es cosa del motor de fatiga.",
+        evidence: "HEURISTIC",
+        citations: [],
+      },
+      {
         id: "meseta",
         title: "Una meseta es un aviso, no una orden",
         summary:
@@ -622,6 +633,12 @@ REGLAS DEL MOTOR DE FATIGA (deterministas):
 - Si el usuario HACE la descarga (recorta series mientras estaba recomendada),
   esas sesiones se marcan como descarga: no cuentan como sesiones acortadas y
   reinician el contador de semanas acumuladas. Obedecer nunca penaliza.
+- Fatiga × nutrición (ajuste calórico, R9): en definición, si el rendimiento
+  cae en dos lecturas separadas una semana, la báscula confirma pérdida y hubo
+  una descarga terminada hace 14–42 días que no lo arregló, el motor de
+  NUTRICIÓN propone +150 kcal (HEURÍSTICA: sospecha de falta de energía, no
+  diagnóstico). Una sola subida por descarga. No es el motor de fatiga quien lo
+  decide, y no se aplica solo.
 - NO hay periodización automática. El "bloque" tiene una referencia inicial de
   semanas, pero nada ocurre al alcanzarla: no se cierra, no cambia el programa
   y no se genera otro. Los ejercicios, los días y las series solo cambian si

@@ -10,6 +10,7 @@ import {
 import { Sex } from "@/core/enums";
 import {
   CALORIE_ADJUSTMENT_VERSION,
+  deficitPerformanceHint,
   evaluateCalorieAdjustment,
   type CalorieAdjustment,
   type CalorieAdjustmentInput,
@@ -20,13 +21,18 @@ import {
 } from "@/server/repositories/body-measurement.repo";
 import { NUTRITION_CONFIG } from "@/core/config/nutrition-config";
 import { GoalType } from "@/core/enums";
-import { assessPerformance, type PerformanceTrend } from "@/core/insights";
+import { assessPerformance, type PerformanceAssessment } from "@/core/insights";
+import type {
+  DeficitPerformanceInput,
+  PerformanceSnapshot,
+} from "@/core/nutrition/calorie-adjustment";
 import {
   listAllTargets,
   listGoals,
   type NutritionTargetFull,
 } from "@/server/repositories/cycle.repo";
 import { listIntake } from "@/server/repositories/intake.repo";
+import { findLastDeloadLocalDate } from "@/server/repositories/training-context.repo";
 import {
   findLastRejectedCalorieAdjustment,
   persistCalorieAdjustment,
@@ -36,6 +42,7 @@ import {
   getCurrentMaintenance,
 } from "@/server/services/cycle.service";
 import { getTrainingAnalysis } from "@/server/services/fatigue.service";
+import type { TrainingAnalysis } from "@/core/training/analysis";
 import {
   getActiveGoal,
   getProfileById,
@@ -116,26 +123,63 @@ async function previousGoalTypeFor(
   return type.success ? type.data : null;
 }
 
+/** Políticas que miran el rendimiento: recomposición y definición (R9). */
+const USES_PERFORMANCE = new Set(["RECOMP", "FAT_LOSS"]);
+
 /**
- * Tendencia del rendimiento, solo cuando la política la usa (recomposición):
- * leer el análisis de entrenamiento no es gratis y las demás no lo necesitan.
+ * Rendimiento de hoy, solo cuando la política lo usa: leer el análisis de
+ * entrenamiento no es gratis y las demás no lo necesitan.
  */
-async function performanceTrendFor(
+async function performanceFor(
   profileId: string,
   goalType: string | undefined,
-  given: PerformanceTrend | null | undefined,
+  given: PerformanceAssessment | null | undefined,
   now: Date,
-): Promise<PerformanceTrend | null> {
+): Promise<PerformanceAssessment | null> {
   if (given !== undefined) return given;
-  if (goalType !== "RECOMP") return null;
+  if (goalType === undefined || !USES_PERFORMANCE.has(goalType)) return null;
   const training = await getTrainingAnalysis(profileId, now).catch(() => null);
-  return training ? assessPerformance(training).trend : null;
+  return training ? assessPerformance(training) : null;
+}
+
+const snapshotOf = (p: PerformanceAssessment): PerformanceSnapshot => ({
+  trend: p.trend,
+  judged: p.judged,
+  declining: p.declining,
+});
+
+/**
+ * Entrada de R9 (definición). La lectura de hace una semana y la última
+ * descarga solo se leen si HOY el rendimiento cae: es el único caso en el que
+ * la regla puede decir algo, y así el resto de visitas no pagan dos consultas.
+ */
+async function deficitPerformanceFor(
+  profileId: string,
+  goalType: string | undefined,
+  performance: PerformanceAssessment | null,
+  todayLocalDate: string,
+  now: Date,
+): Promise<DeficitPerformanceInput | null> {
+  if (goalType !== "FAT_LOSS" || performance === null) return null;
+  const today = snapshotOf(performance);
+  if (today.trend !== "DECLINING") {
+    return { now: today, weekAgo: null, lastDeloadLocalDate: null };
+  }
+  const lagMs =
+    NUTRITION_CONFIG.calorieAdjustment.confirmationLagDays * 86_400_000;
+  const [weekAgo, lastDeloadLocalDate] = await Promise.all([
+    getTrainingAnalysis(profileId, new Date(now.getTime() - lagMs))
+      .then((t) => snapshotOf(assessPerformance(t)))
+      .catch(() => null),
+    findLastDeloadLocalDate(profileId, todayLocalDate).catch(() => null),
+  ]);
+  return { now: today, weekAgo, lastDeloadLocalDate };
 }
 
 async function buildInput(
   profileId: string,
   todayLocalDate: string,
-  performanceTrend: PerformanceTrend | null | undefined,
+  givenPerformance: PerformanceAssessment | null | undefined,
   now: Date,
 ): Promise<CalorieAdjustmentInput | null> {
   const [profile, goalRow, records, targets, lastRejected, intake] =
@@ -160,6 +204,12 @@ async function buildInput(
   if (!sex.success) return null;
 
   const goal = toEngineGoal(goalRow);
+  const performance = await performanceFor(
+    profileId,
+    goalRow?.type,
+    givenPerformance,
+    now,
+  );
   const inForce = targets.filter((t) => t.effectiveFrom <= todayLocalDate);
   const current = inForce.at(-1);
 
@@ -189,10 +239,12 @@ async function buildInput(
     previousGoalType: goalRow
       ? await previousGoalTypeFor(profileId, goalRow.startDate)
       : null,
-    performanceTrend: await performanceTrendFor(
+    performanceTrend: performance?.trend ?? null,
+    deficitPerformance: await deficitPerformanceFor(
       profileId,
       goalRow?.type,
-      performanceTrend,
+      performance,
+      todayLocalDate,
       now,
     ),
   };
@@ -201,22 +253,48 @@ async function buildInput(
 /**
  * Lo que el motor diría hoy para este perfil. `null` sin perfil válido.
  *
- * `performanceTrend` solo lo usa la recomposición (subir calorías si bajas de
- * peso Y el rendimiento cae). Quien ya tiene el análisis de entrenamiento lo
- * pasa; si no, se lee aquí cuando hace falta.
+ * `performance` lo usan la recomposición (subir calorías si bajas de peso Y
+ * el rendimiento cae) y la definición (R9: el rendimiento cae tras una
+ * descarga). Quien ya tiene el análisis de entrenamiento lo pasa; si no, se
+ * lee aquí cuando hace falta.
  */
 export async function getCalorieAdjustment(
   profileId: string,
   now: Date = new Date(),
-  performanceTrend?: PerformanceTrend | null,
+  performance?: PerformanceAssessment | null,
 ): Promise<CalorieAdjustment | null> {
   const input = await buildInput(
     profileId,
     toLocalDate(now, DEFAULT_TIMEZONE),
-    performanceTrend,
+    performance,
     now,
   );
   return input ? evaluateCalorieAdjustment(input) : null;
+}
+
+/**
+ * Aviso de R9 para la tarjeta de recuperación de `/train`: "tu rendimiento cae
+ * tras la descarga y estás en déficit; mira Calorías". `null` casi siempre.
+ *
+ * Solo pregunta al ajuste calórico si HOY el rendimiento cae —es la única
+ * situación en que R9 puede decir algo—, así que en una visita normal no cuesta
+ * ninguna consulta. Ante cualquier fallo, `null`: un aviso de nutrición no
+ * puede romper la pantalla de entrenar.
+ */
+export async function getDeficitPerformanceHint(
+  profileId: string,
+  training: TrainingAnalysis,
+  now: Date = new Date(),
+): Promise<string | null> {
+  try {
+    const performance = assessPerformance(training);
+    if (performance.trend !== "DECLINING") return null;
+    return deficitPerformanceHint(
+      await getCalorieAdjustment(profileId, now, performance),
+    );
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -230,10 +308,10 @@ export async function resolveCalorieAdjustment(
   profileId: string,
   answer: { accept: boolean; expectedKcal: number },
   now: Date = new Date(),
-  performanceTrend?: PerformanceTrend | null,
+  performance?: PerformanceAssessment | null,
 ): Promise<CalorieAdjustment> {
   const localDate = toLocalDate(now, DEFAULT_TIMEZONE);
-  const input = await buildInput(profileId, localDate, performanceTrend, now);
+  const input = await buildInput(profileId, localDate, performance, now);
   if (!input) throw new StaleAdjustmentError();
   const result = evaluateCalorieAdjustment(input);
   if (

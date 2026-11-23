@@ -79,7 +79,8 @@ export default async function ProgressPage() {
   // cuerpo × rendimiento, la recomposición y el aviso de composición.
   const now = new Date();
   const training = await getTrainingAnalysis(profile.id, now).catch(() => null);
-  const performanceTrend = training ? assessPerformance(training).trend : null;
+  const performance = training ? assessPerformance(training) : null;
+  const performanceTrend = performance?.trend ?? null;
   const [
     { analysis, history, chartSeries, checkIn, phaseStartLocalDate, insight },
     editableGoal,
@@ -87,7 +88,7 @@ export default async function ProgressPage() {
   ] = await Promise.all([
     getBodyProgress(profile.id, now, training),
     getGoalForEdit(profile.id),
-    getCalorieAdjustment(profile.id, now, performanceTrend),
+    getCalorieAdjustment(profile.id, now, performance),
   ]);
   const cycle = await getCycleOverview(profile.id, now, {
     adjustment: calorieAdjustment,

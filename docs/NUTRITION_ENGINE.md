@@ -112,7 +112,28 @@ Adelanta una parte de F4 porque la pregunta "¿me he estancado y debo bajar calo
 
 ### 5.2 v2 (2026-10): políticas por estrategia y memoria metabólica
 
-Ver `docs/CYCLES.md` §3–§4. Resumen: `evaluateCalorieAdjustment` despacha por tipo de objetivo. **La definición conserva R0–R8 de §5.1 sin cambios**, más **R2** (adherencia) cuando hay registro de ingesta suficiente. **Ganancia, mantenimiento y recomposición** (§10) usan `src/core/nutrition/adaptive-calories.ts`: tendencia sobre medias semanales con margen honesto, ventanas largas que arrancan tras la estabilización o el último cambio, banda muerta, confirmación a 14 días (7 si el desvío es fuerte), paso proporcional amortiguado de 50–150 kcal y antioscilación (≥ 28 días entre cambios; 1,5× el desvío para invertir dentro de 91 días). El mantenimiento real se estima por balance energético (`energy-balance.ts`) y se congela en `EnergyEstimate` al cerrar/abrir ciclos y al responder a un ajuste.
+Ver `docs/CYCLES.md` §3–§4. Resumen: `evaluateCalorieAdjustment` despacha por tipo de objetivo. **La definición conserva R0–R8 de §5.1 sin cambios**, más **R2** (adherencia) cuando hay registro de ingesta suficiente y **R9** (§5.3, desde v2.1). **Ganancia, mantenimiento y recomposición** (§10) usan `src/core/nutrition/adaptive-calories.ts`: tendencia sobre medias semanales con margen honesto, ventanas largas que arrancan tras la estabilización o el último cambio, banda muerta, confirmación a 14 días (7 si el desvío es fuerte), paso proporcional amortiguado de 50–150 kcal y antioscilación (≥ 28 días entre cambios; 1,5× el desvío para invertir dentro de 91 días). El mantenimiento real se estima por balance energético (`energy-balance.ts`) y se congela en `EnergyEstimate` al cerrar/abrir ciclos y al responder a un ajuste.
+
+### 5.3 R9 (2026-11): el rendimiento cae tras una descarga estando en déficit (v2.1.0)
+
+**[HEURÍSTICA]** Solo en la definición (`evaluateLossAdjustment`). La descarga es la respuesta a la fatiga acumulada; si ya se hizo y el rendimiento sigue cayendo mientras la báscula confirma el déficit, la fatiga explica menos y la falta de energía, más. Es una sospecha (el sueño y el estrés también hunden el rendimiento), por eso la regla es estrecha, se confirma en dos lecturas y nunca sale con confianza alta (máx. MEDIUM).
+
+Condiciones, **todas** a la vez (umbrales en `NUTRITION_CONFIG.calorieAdjustment.deficitPerformance`):
+
+| Condición                                                  | Valor                                                              | Cierra la alternativa                                                               |
+| ---------------------------------------------------------- | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| Días en la definición                                      | ≥ 42                                                               | Al principio el entreno oscila por glucógeno y agua                                 |
+| Báscula                                                    | IC de la pendiente entero < 0, y ritmo ni `STALLED` ni `EXCESSIVE` | Sin pérdida confirmada no hay déficit al que culpar; R7 y R5 tienen su propia regla |
+| Rendimiento (`assessPerformance`)                          | `DECLINING` hoy y hace 7 días                                      | Una lectura suelta no basta                                                         |
+| Última descarga ejecutada (tanda de ≥ 2 sesiones `DELOAD`) | dentro de este ciclo, terminada hace 14–42 días                    | Sin descarga, la caída es del motor de fatiga; muy antigua, antes fatiga nueva      |
+
+| #   | Caso                                                        | Acción                                                                                                                                  |
+| --- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| R9  | Se cumple todo, pero hace 7 días el rendimiento aún no caía | Mantener + aviso; propone en 7 días                                                                                                     |
+| R9b | Confirmado                                                  | **+150 kcal** (máx. del paso de §5), todo en carbohidratos; luego R2 (adherencia), R3 (enfriamiento) y "ahora no" como cualquier ajuste |
+| R9c | Ya hubo una subida DESPUÉS de esa descarga                  | Mantener; no se propone otro pellizco: se sugiere valorar cerrar la definición (decisión de la persona, en Ciclo)                       |
+
+R9 se evalúa antes que las reglas de banda (R6/R6b/R8/R1b): con la báscula al ritmo, R6 diría "no toques nada" justo cuando el entreno pide energía. El servicio solo lee la lectura de hace 7 días y la última descarga cuando HOY el rendimiento cae.
 
 > ### ⚠︎ Revisión pendiente (abierta 2026-10-26, sin implementar)
 >

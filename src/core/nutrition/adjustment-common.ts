@@ -23,8 +23,12 @@ import { safetyFloorKcal } from "@/core/nutrition/macros";
 
 export type AdjustmentConfig = typeof NUTRITION_CONFIG;
 
-/** v2: políticas por estrategia (docs/CYCLES.md §4). v1 era solo la definición. */
-export const CALORIE_ADJUSTMENT_VERSION = "2.0.0";
+/**
+ * v2: políticas por estrategia (docs/CYCLES.md §4). v1 era solo la definición.
+ * v2.1: la definición añade R9 (rendimiento que cae tras una descarga estando
+ * en déficit → subir calorías; docs/NUTRITION_ENGINE.md §5.3).
+ */
+export const CALORIE_ADJUSTMENT_VERSION = "2.1.0";
 
 export type KcalDirection = "UP" | "DOWN";
 
@@ -65,6 +69,34 @@ export interface CalorieAdjustmentInput {
   previousGoalType?: GoalType | null;
   /** Tendencia del rendimiento en el gimnasio (recomposición). */
   performanceTrend?: PerformanceTrend | null;
+  /**
+   * Rendimiento y descargas, para R9 de la definición. Solo se rellena en
+   * definición; `null`/ausente = la regla no se evalúa.
+   */
+  deficitPerformance?: DeficitPerformanceInput | null;
+}
+
+/** Lo que el motor de rendimiento afirma en un día concreto (`core/insights`). */
+export interface PerformanceSnapshot {
+  trend: PerformanceTrend;
+  /** Variantes que se pudieron juzgar. */
+  judged: number;
+  /** De ellas, las que han ido hacia atrás. */
+  declining: number;
+}
+
+/**
+ * Entrada de R9: ¿cae el rendimiento aunque ya hiciste una descarga?
+ *
+ * `weekAgo` solo hace falta cuando `now` es DECLINING (la regla exige que se
+ * repita en dos lecturas separadas una semana), así que el servicio puede
+ * ahorrarse leerlo en el resto de casos.
+ */
+export interface DeficitPerformanceInput {
+  now: PerformanceSnapshot;
+  weekAgo: PerformanceSnapshot | null;
+  /** Último día de la última descarga EJECUTADA (tanda de sesiones DELOAD). */
+  lastDeloadLocalDate: string | null;
 }
 
 export type AdjustmentReasonCode =
@@ -84,6 +116,10 @@ export type AdjustmentReasonCode =
   | "COOLDOWN"
   | "SNOOZED"
   | "AT_FLOOR"
+  // ── R9: el rendimiento cae tras una descarga estando en déficit ──
+  | "DEFICIT_PERFORMANCE_FIRST_READING"
+  | "DEFICIT_PERFORMANCE_CONFIRMED"
+  | "DEFICIT_PERFORMANCE_ALREADY_RAISED"
   // ── Políticas adaptativas (ganancia, mantenimiento, recomposición) ──
   | "ADHERENCE_GAP"
   | "SLOW_FIRST_READING"
@@ -158,6 +194,16 @@ export interface AdherenceReading {
   deviationFraction: number;
 }
 
+/** Números con los que R9 se disparó (los cita la tarjeta de `/train`). */
+export interface DeficitPerformanceNumbers {
+  judged: number;
+  declining: number;
+  deloadLocalDate: string;
+  daysSinceDeload: number;
+  weeksOnPhase: number;
+  weekAgo: { judged: number; declining: number } | null;
+}
+
 export interface CalorieAdjustment {
   engineVersion: string;
   policy: AdjustmentPolicy;
@@ -181,6 +227,8 @@ export interface CalorieAdjustment {
   /** Primer día que entra en la tendencia (políticas adaptativas). */
   trackingStartLocalDate: string | null;
   adherence: AdherenceReading | null;
+  /** Solo en R9/R9b/R9c: los números de rendimiento y descarga que la disparan. */
+  deficitPerformance?: DeficitPerformanceNumbers;
 }
 
 /** Por qué no hay lectura de tendencia, en palabras (motivo del motor corporal). */

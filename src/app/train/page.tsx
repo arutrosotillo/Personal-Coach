@@ -18,6 +18,7 @@ import {
   getRecoveryVeto,
   getTrainingAnalysis,
 } from "@/server/services/fatigue.service";
+import { getDeficitPerformanceHint } from "@/server/services/nutrition-adjustment.service";
 import { buildSuggestions } from "@/server/services/progression.service";
 
 export const dynamic = "force-dynamic";
@@ -47,6 +48,9 @@ export default async function TrainPage() {
   // Después del early-return: sin programa, este análisis (8 consultas) se
   // calculaba solo para tirarlo.
   const analysis = await getTrainingAnalysis(profile.id);
+  // Si el rendimiento cae después de una descarga y estás en definición, la
+  // caída puede no ser fatiga: el ajuste calórico (R9) lo sabe y aquí se avisa.
+  const nutritionHint = await getDeficitPerformanceHint(profile.id, analysis);
   // Qué toca: el primer día pendiente de esta semana o, si ya están todos, el
   // primero de la semana que viene. Nunca "nada".
   const pendiente = overview.templates.find((t) => !t.done);
@@ -189,7 +193,10 @@ export default async function TrainPage() {
       {/* El estado de recuperación es contexto, no la tarea del día: con la
           tarjeta arriba, "Empezar entrenamiento" caía por debajo de la nav. */}
       {analysis.context.sessions.length > 0 ? (
-        <RecoveryCard fatigue={analysis.fatigue} />
+        <RecoveryCard
+          fatigue={analysis.fatigue}
+          nutritionHint={nutritionHint}
+        />
       ) : null}
 
       <h2 className="text-muted-foreground mb-2 text-sm font-medium">
