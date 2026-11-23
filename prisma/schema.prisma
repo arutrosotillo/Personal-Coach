@@ -431,6 +431,10 @@ model Exercise {
 ///
 /// Una nota por persona y variante: se edita en sitio, no acumula historial
 /// —para lo que pasó un día concreto ya están las notas de la sesión—.
+///
+/// Una nota NUNCA se copia a otra variante. El paso a variante la copió a todas
+/// "para no perder nada" y eso reprodujo el mismo fallo; lo deshizo
+/// `20261112120000_exercise_notes_only_where_written` (ver docs/DATA_MODEL.md).
 model ExerciseNote {
   id                String          @id @default(cuid())
   profileId         String
