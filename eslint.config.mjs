@@ -11,6 +11,8 @@ const eslintConfig = defineConfig([
     ".next/**",
     // Build de producción que levantan los E2E offline (NEXT_DIST_DIR).
     ".next-e2e/**",
+    // Build local para reproducir fallos de producción.
+    ".next-repro/**",
     "out/**",
     "build/**",
     "next-env.d.ts",

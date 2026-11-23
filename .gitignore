@@ -17,6 +17,8 @@
 /.next/
 # Build de producción que levantan los E2E offline (ver playwright.config.ts).
 /.next-e2e/
+# Build local para reproducir fallos de producción.
+/.next-repro/
 /out/
 
 # production
