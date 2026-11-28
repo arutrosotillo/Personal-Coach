@@ -554,7 +554,7 @@ export const REASON_CODE_EXPLANATIONS: Record<ProgressionReasonCode, string> = {
   SET_DROP_OFF:
     "Tu mejor serie sí llegó al mínimo del rango y las siguientes se cayeron: eso es caída entre series (fatiga, descanso), no un problema de carga, así que los kilos no se tocan.",
   NEAR_FAILURE_HOLD:
-    "Llegaste al fallo o casi sin cerrar el rango: se mantiene la carga y se buscan repeticiones con algo de reserva.",
+    "Llegaste al fallo o casi sin cerrar el rango: se mantiene la carga y se pide una repetición más, con algo de reserva.",
   ADD_REP:
     "Dentro del rango: mismo peso, subiendo el suelo (la serie más floja) hasta cerrar el techo. Si todas las series iban empatadas, el suelo son todas.",
   STALE_HISTORY:

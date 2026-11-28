@@ -341,6 +341,30 @@ function describeTargets(lastReps: number[], targets: number[]): string {
     : `mantén lo que ya hiciste y suma ${cuanto === "una repetición más" ? "una repetición" : cuanto} en las series que se quedaron más cortas`;
 }
 
+/**
+ * Quién llegó al fallo, con la verdad exacta. "Llegaste al fallo" a quien
+ * hizo 7@1, 7@1, 7@0 suena a sesión rota cuando solo la última serie tocó el
+ * fallo, que con un objetivo de 1–2 es lo más normal del mundo.
+ */
+function whoHitFailure(last: ExposureSummary, targetRir: number): string {
+  const rirs = last.refSets.map((x) => x.rir);
+  const atFailure = rirs.filter((r) => r === 0).length;
+  if (atFailure === 0) {
+    return `Te quedaste a ${last.minKnownRir} en reserva (objetivo ${targetRir})`;
+  }
+  if (atFailure === rirs.length) {
+    return rirs.length === 1
+      ? "Llegaste al fallo"
+      : "Llegaste al fallo en todas las series";
+  }
+  if (atFailure === 1) {
+    return rirs[rirs.length - 1] === 0
+      ? "La última serie llegó al fallo"
+      : "Una serie llegó al fallo";
+  }
+  return `${atFailure} de ${rirs.length} series llegaron al fallo`;
+}
+
 /** Objetivos por serie para hoy, con la longitud de `plannedSets`. */
 function padTargets(values: number[], plannedSets: number): number[] {
   if (values.length === 0) return [];
@@ -1157,13 +1181,17 @@ export function suggestProgression(
       repRangeMax,
       plannedSets,
     );
+    // El número es el mismo que daría ADD_REP: aquí no se frena la progresión
+    // de repeticiones, solo la de carga. Por eso el texto tiene que decir el
+    // objetivo; sin él, "mantén" se lee como "repite lo mismo".
+    const rirs = last.refSets.map((x) => (x.rir === null ? "–" : x.rir));
     return done({
       action: "HOLD",
       reasonCode: "NEAR_FAILURE_HOLD",
       suggestedWeightKg: last.weight,
       suggestedReps: Math.min(...setTargets),
       setTargets,
-      explanation: `${last.minKnownRir === 0 ? "Llegaste al fallo" : `Te quedaste a ${last.minKnownRir} en reserva (objetivo ${targetRir})`} sin cerrar ${repRangeMax} reps. Mantén ${last.weight} kg: el objetivo es sumar repeticiones con algo de reserva, no forzar.`,
+      explanation: `${whoHitFailure(last, targetRir)} (${last.reps.join("/")} con RIR ${rirs.join("/")}) sin cerrar ${repRangeMax} reps. Mismo peso, ${last.weight} kg: ${describeTargets(last.reps, setTargets)}, con algo de reserva. Objetivo de hoy: ${setTargets.join("/")}.`,
     });
   }
 

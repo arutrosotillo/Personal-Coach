@@ -656,7 +656,15 @@ function SuggestionBadge({
             ? suggestion.reasonCode === "EQUIPMENT_CHANGE"
               ? "Máquina nueva"
               : "Primera vez"
-            : "Mantén";
+            : // "Mantén" a secas se lee como "repite lo mismo", y casi todos
+              // los HOLD piden reps concretas (a menudo una más). Con cargas
+              // mezcladas las reps son una referencia, no un objetivo.
+              // Espacios duros: en un móvil estrecho la píldora parte en dos
+              // líneas, y que corte por "Mismo peso ·" / "8 reps" se lee;
+              // "Mismo" / "peso · 8" no.
+              canApply && suggestion.suggestedReps != null
+              ? `Mismo peso · ${suggestion.suggestedReps} reps`
+              : "Mantén";
 
   return (
     <div className="flex max-w-[45%] shrink-0 flex-col items-end gap-1">
@@ -673,7 +681,10 @@ function SuggestionBadge({
         aria-controls={explanationId}
         aria-label={`${label}. Ver por qué`}
       >
-        {label} <span aria-hidden>· por qué</span>
+        {label}{" "}
+        <span aria-hidden className="whitespace-nowrap">
+          · por qué
+        </span>
       </button>
       {canApply ? (
         <Button

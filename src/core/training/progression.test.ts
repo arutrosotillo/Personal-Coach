@@ -174,7 +174,46 @@ describe("2 · banda de RIR (targetRir ± 1)", () => {
     expect(r.action).toBe("HOLD");
     expect(r.reasonCode).toBe("NEAR_FAILURE_HOLD");
     expect(r.suggestedWeightKg).toBe(80);
+    expect(r.setTargets).toEqual([7, 7, 7]);
+    expect(r.explanation).toContain("Llegaste al fallo en todas las series");
+    expect(r.explanation).toContain("7/7/6 con RIR 0/0/0");
     expect(r.explanation).toMatch(/reserva/i);
+    expect(r.explanation).toContain("Objetivo de hoy: 7/7/7");
+  });
+
+  it("solo la última serie al fallo: lo dice así y da el objetivo (+1 rep)", () => {
+    // Caso real: press militar 3×30×7 @1/1/0 con objetivo RIR 1–2 (targetRir 2)
+    // y rango 5–10. El objetivo numérico es el de ADD_REP; el texto lo decía
+    // "Mantén" sin cifra y se leía como "repite lo mismo".
+    const r = run([s(30, [7, 7, 7], [1, 1, 0])], {
+      repRangeMin: 5,
+      repRangeMax: 10,
+      targetRir: 2,
+    });
+    expect(r.action).toBe("HOLD");
+    expect(r.reasonCode).toBe("NEAR_FAILURE_HOLD");
+    expect(r.suggestedWeightKg).toBe(30);
+    expect(r.suggestedReps).toBe(8);
+    expect(r.setTargets).toEqual([8, 8, 8]);
+    expect(r.explanation).toBe(
+      "La última serie llegó al fallo (7/7/7 con RIR 1/1/0) sin cerrar 10 reps. Mismo peso, 30 kg: una repetición más en cada serie, con algo de reserva. Objetivo de hoy: 8/8/8.",
+    );
+  });
+
+  it("varias series al fallo, no todas: cuenta cuántas", () => {
+    const r = run([s(80, [7, 7, 6], [1, 0, 0])]);
+    expect(r.reasonCode).toBe("NEAR_FAILURE_HOLD");
+    expect(r.setTargets).toEqual([7, 7, 7]);
+    expect(r.explanation).toContain("2 de 3 series llegaron al fallo");
+  });
+
+  it("cerca del fallo sin tocarlo (objetivo 3, RIR 1): habla de reserva, no de fallo", () => {
+    const r = run([s(80, [7, 7, 7], [1, 1, 1])], { targetRir: 3 });
+    expect(r.reasonCode).toBe("NEAR_FAILURE_HOLD");
+    expect(r.setTargets).toEqual([8, 8, 8]);
+    expect(r.explanation).toContain("Te quedaste a 1 en reserva (objetivo 3)");
+    expect(r.explanation).not.toMatch(/fallo/);
+    expect(r.explanation).toContain("Objetivo de hoy: 8/8/8");
   });
 });
 
