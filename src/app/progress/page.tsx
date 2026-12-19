@@ -8,7 +8,6 @@ import { InsightCard } from "@/components/body/insight-card";
 import { TargetWeightActions } from "@/components/body/target-weight-actions";
 import { MeasurementHistory } from "@/components/body/measurement-history";
 import { WeightChart } from "@/components/body/weight-chart";
-import { TrendSparkline } from "@/components/home/trend-sparkline";
 import { AppShell } from "@/components/layout/app-shell";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
@@ -25,7 +24,7 @@ import {
   WEIGHT_REASON_HINT,
   WEIGHT_STATUS_TITLE,
 } from "@/lib/body-labels";
-import { bodyFatLine } from "@/lib/home-labels";
+import { bodyFatLine, compositionHeadline } from "@/lib/home-labels";
 import { getCurrentProfile } from "@/server/auth/current-user";
 import {
   getBodyProgress,
@@ -85,7 +84,15 @@ export default async function ProgressPage() {
   const performance = training ? assessPerformance(training) : null;
   const performanceTrend = performance?.trend ?? null;
   const [
-    { analysis, history, chartSeries, checkIn, phaseStartLocalDate, insight },
+    {
+      analysis,
+      history,
+      chartSeries,
+      fatSeries,
+      checkIn,
+      phaseStartLocalDate,
+      insight,
+    },
     editableGoal,
     calorieAdjustment,
   ] = await Promise.all([
@@ -122,19 +129,8 @@ export default async function ProgressPage() {
     history.some((m) => m.localDate < phaseStartLocalDate);
 
   const fatLine = bodyFatLine(bodyFat, todayLocalDate);
-  // Solo lecturas del mismo método: mezcladas, el salto sería del aparato.
-  const fatPoints = history
-    .filter(
-      (m) =>
-        m.bodyFatPct !== null &&
-        m.bodyFatReliability === bodyFat.latestReliability,
-    )
-    .map((m) => ({
-      localDate: m.localDate,
-      raw: m.bodyFatPct as number,
-      trend: m.bodyFatPct as number,
-    }))
-    .reverse();
+  const composition = bodyFat.composition;
+  const compositionTitle = compositionHeadline(composition);
 
   const RECIENTES = 20;
   const recientes = history.slice(0, RECIENTES);
@@ -224,6 +220,7 @@ export default async function ProgressPage() {
             {chartSeries.length >= 2 ? (
               <WeightChart
                 series={chartSeries}
+                fatSeries={fatSeries}
                 todayLocalDate={todayLocalDate}
               />
             ) : null}
@@ -258,7 +255,8 @@ export default async function ProgressPage() {
           </CardContent>
         </Card>
 
-        {/* ── % graso: siempre como cambio, nunca como cifra principal ── */}
+        {/* ── Composición: qué parte del cambio de peso es grasa. La curva del
+             % está arriba, con la del peso; aquí va lo que significa. ── */}
         {fatLine ? (
           <Card>
             <CardHeader>
@@ -266,29 +264,38 @@ export default async function ProgressPage() {
             </CardHeader>
             <CardContent className="space-y-3">
               <div>
-                <p className="text-2xl font-semibold tracking-tight">
-                  {fatLine.value}
+                <p className="text-xl font-semibold tracking-tight">
+                  {compositionTitle ?? fatLine.value}
                 </p>
                 <p className="text-muted-foreground tnum text-sm">
-                  {fatLine.detail}
+                  {compositionTitle
+                    ? `% de grasa: ${formatSigned(bodyFat.changePp ?? 0, 1)} puntos en ${Math.round((bodyFat.spanDays ?? 0) / 7)} semanas`
+                    : fatLine.detail}
                 </p>
               </div>
-              {/* Con cuatro lecturas una línea ya parece una tendencia. */}
-              {fatPoints.length >= 5 ? (
-                <TrendSparkline
-                  points={fatPoints}
-                  color="var(--tone-weight)"
-                  minSpan={4}
-                  label={`Cambio de tu % de grasa, ${fatPoints.length} lecturas.`}
-                />
+              {compositionTitle && composition ? (
+                <dl className="grid grid-cols-3 gap-3">
+                  {[
+                    ["Peso", composition.weightChangeKg],
+                    ["Grasa", composition.fatChangeKg],
+                    ["Masa magra", composition.leanChangeKg],
+                  ].map(([label, change]) => (
+                    <div key={label}>
+                      <dt className="text-muted-foreground text-xs">{label}</dt>
+                      <dd className="tnum text-lg font-medium">
+                        {formatSigned(Number(change), 1)} kg
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
               ) : null}
               <p className="text-muted-foreground tnum text-xs">
                 {bodyFat.status === "MIXED_RELIABILITY"
                   ? "Tus lecturas vienen de métodos distintos, así que no son comparables entre sí. "
                   : ""}
-                Última lectura: {formatNumber(bodyFat.latestPct ?? 0)} %. La
-                cifra puede fallar varios puntos; lo que sirve es hacia dónde se
-                mueve.
+                {compositionTitle && composition
+                  ? `Son cifras aproximadas: un cambio de menos de ${formatNumber(composition.minInterpretableChangeKg)} kg en la grasa o en la masa magra puede ser error de la báscula. La masa magra incluye músculo, pero también agua; si además sube tu fuerza, es más probable que sea músculo.`
+                  : `Última lectura: ${formatNumber(bodyFat.latestPct ?? 0)} %. La cifra puede fallar varios puntos; lo que sirve es hacia dónde se mueve.`}
               </p>
             </CardContent>
           </Card>

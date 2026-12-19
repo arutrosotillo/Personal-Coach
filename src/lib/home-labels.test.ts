@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import type { BodyFatAnalysis } from "@/core/body";
+import type { BodyFatAnalysis, MassDirection } from "@/core/body";
 import type { PerformanceAssessment } from "@/core/insights";
 import {
   bodyFatLine,
+  compositionHeadline,
   relativeDay,
   strengthHeadline,
   syncLabel,
@@ -26,6 +27,8 @@ const grasa = (p: Partial<BodyFatAnalysis>): BodyFatAnalysis => ({
   spanDays: null,
   measurementsUsed: 0,
   trendAvailableFrom: null,
+  composition: null,
+  series: [],
   ...p,
 });
 
@@ -77,6 +80,40 @@ describe("bodyFatLine: un cambio, nunca una cifra", () => {
     );
     expect(linea?.value).toBe("Sin cambio claro");
     expect(`${linea?.value} ${linea?.detail}`).not.toMatch(/baj|sub|−|\+/i);
+  });
+});
+
+describe("compositionHeadline: grasa o masa magra, nunca «músculo»", () => {
+  const reparto = (fat: MassDirection, lean: MassDirection) => ({
+    weightChangeKg: 0,
+    fatChangeKg: 0,
+    leanChangeKg: 0,
+    minInterpretableChangeKg: 1.5,
+    fat,
+    lean,
+  });
+
+  it("si nada supera el error, no hay titular", () => {
+    expect(compositionHeadline(null)).toBeNull();
+    expect(compositionHeadline(reparto("HELD", "HELD"))).toBeNull();
+  });
+
+  it("nombra la parte que se ha movido", () => {
+    expect(compositionHeadline(reparto("DOWN", "HELD"))).toBe(
+      "Lo que has perdido es sobre todo grasa",
+    );
+    expect(compositionHeadline(reparto("HELD", "UP"))).toBe(
+      "Lo que has ganado es sobre todo masa magra",
+    );
+  });
+
+  it("la báscula no separa músculo de agua, y el texto tampoco", () => {
+    const todas = ["UP", "DOWN", "HELD"] as const;
+    for (const fat of todas)
+      for (const lean of todas)
+        expect(compositionHeadline(reparto(fat, lean)) ?? "").not.toMatch(
+          /músculo/i,
+        );
   });
 });
 

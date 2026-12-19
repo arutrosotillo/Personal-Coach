@@ -2,266 +2,331 @@
 
 import { useMemo, useState } from "react";
 
-import type { SmoothedPoint } from "@/core/body";
-import { diffDays } from "@/core/dates";
+import { Button } from "@/components/ui/button";
+import type { BodyFatPoint, SmoothedPoint } from "@/core/body";
+import { addDays, diffDays } from "@/core/dates";
 import { formatNumber, formatShortDate } from "@/lib/body-labels";
 
 /**
- * Curva de peso: pesajes crudos como puntos, EMA como línea.
+ * Curva de peso y, si hay lecturas, la del % de grasa justo debajo: medido
+ * como puntos, EMA como línea.
  *
- * SVG a mano, sin librería. Dos series y una escala de tiempo no justifican
- * meter una dependencia de charting en un proyecto que no tiene ninguna, y el
- * componente entero cabe en lo que ocuparía su configuración.
+ * SVG a mano, sin librería: dos paneles y una escala de tiempo no justifican
+ * una dependencia de charting en un proyecto que no tiene ninguna.
  *
  * DECISIONES QUE IMPORTAN:
  *
+ *   · El % de grasa va en SU panel, no encima del peso. Kilos y porcentaje no
+ *     comparten escala, y con dos ejes superpuestos el cruce de las líneas
+ *     dependería de cómo se estire cada uno: insinuaría una relación que no
+ *     está en los datos. Comparten el eje de tiempo y la lectura al tocar.
  *   · El eje X es TIEMPO REAL, no el índice del pesaje. Dos pesajes separados
- *     por tres semanas se dibujan separados por tres semanas. Usar el índice
- *     comprimiría los huecos y haría parecer constante una serie con parones.
+ *     por tres semanas se dibujan separados por tres semanas.
  *   · No se inventan puntos. Un día sin pesaje no existe en el gráfico.
  *   · La línea suavizada se PARTE en los huecos largos: unir dos puntos
  *     separados por semanas con una recta continua insinúa datos que no hay.
- *   · La línea es la EMA, NO la regresión. La recta de regresión es lo que
- *     sostiene la afirmación numérica, pero pintarla como línea principal daría
- *     una sensación de trayectoria limpia que el dato no tiene.
+ *   · La línea es la EMA, NO la regresión, que daría una sensación de
+ *     trayectoria limpia que el dato no tiene.
  *   · Un pesaje winsorizado (fuera de la escala) se dibuja en el borde con
  *     forma distinta y su valor REAL sigue siendo el que se lee al señalarlo.
- *     Nunca se oculta ni se sustituye por el valor acotado.
  */
 
-const VIEW = { w: 720, h: 260 };
-const PAD = { top: 16, right: 12, bottom: 28, left: 44 };
-const PLOT = {
-  w: VIEW.w - PAD.left - PAD.right,
-  h: VIEW.h - PAD.top - PAD.bottom,
-};
+/** Cerca del ancho real en el móvil, para que el texto se lea a su tamaño. */
+const W = 400;
+const LEFT = 38;
+const RIGHT = 10;
+const PLOT_W = W - LEFT - RIGHT;
+const TITLE_H = 22;
+const WEIGHT_H = 150;
+const FAT_H = 90;
+const PANEL_GAP = 16;
+const DATES_H = 24;
 
 /** Días de hueco a partir de los cuales la línea suavizada se corta. */
 const GAP_BREAK_DAYS = 10;
+/** Con menos lecturas de grasa, una línea ya parecería una tendencia. */
+const MIN_FAT_POINTS_FOR_LINE = 5;
 
-interface Plotted {
-  point: SmoothedPoint;
-  x: number;
-  /** `y` del pesaje crudo, ya acotada al área visible. */
-  yRaw: number;
-  /** `true` si el crudo se salía de la escala y se dibuja en el borde. */
-  clipped: boolean;
-  yEma: number;
+const RANGES = [
+  { days: 30, label: "30 días" },
+  { days: 90, label: "90 días" },
+  { days: null, label: "Todo" },
+] as const;
+type RangeDays = (typeof RANGES)[number]["days"];
+
+interface Reading {
+  localDate: string;
+  raw: number;
+  ema: number;
   gapDays: number;
+  winsorized: boolean;
 }
+
+/** Marcas en números redondos que cubren [min, max] con 2–4 líneas. */
+function niceTicks(min: number, max: number, target: number): number[] {
+  const step =
+    [0.5, 1, 2, 5, 10, 20].find((s) => (max - min) / s <= target) ?? 50;
+  const ticks: number[] = [];
+  for (let v = Math.ceil(min / step) * step; v <= max; v += step) ticks.push(v);
+  return ticks;
+}
+
+function buildPanel(
+  readings: readonly Reading[],
+  x: (localDate: string) => number,
+  top: number,
+  height: number,
+  minSpan: number,
+  ticks: number,
+) {
+  // La escala ignora los atípicos: un error de tecleo de 8,4 kg no puede
+  // decidirla. Se dibuja igualmente, pero en el borde.
+  const values = readings.flatMap((r) =>
+    r.winsorized ? [r.ema] : [r.raw, r.ema],
+  );
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  // Alto mínimo: una serie casi plana no debe verse como una montaña rusa.
+  const span = Math.max((max - min) * 1.2, minSpan);
+  const yMax = (min + max) / 2 + span / 2;
+  const y = (v: number) => top + ((yMax - v) / span) * height;
+  const clamp = (v: number) => Math.min(Math.max(v, top), top + height);
+
+  const points = readings.map((r) => ({
+    ...r,
+    x: x(r.localDate),
+    yRaw: clamp(y(r.raw)),
+    clipped: y(r.raw) < top || y(r.raw) > top + height,
+    yEma: clamp(y(r.ema)),
+  }));
+  const segments: (typeof points)[] = [];
+  points.forEach((p, i) => {
+    if (i === 0 || p.gapDays > GAP_BREAK_DAYS) segments.push([]);
+    segments[segments.length - 1].push(p);
+  });
+  return {
+    points,
+    segments,
+    ticks: niceTicks(yMax - span, yMax, ticks).map((value) => ({
+      value,
+      y: y(value),
+    })),
+  };
+}
+
+type Panel = ReturnType<typeof buildPanel>;
 
 export function WeightChart({
   series,
+  fatSeries = [],
   todayLocalDate,
 }: {
   series: readonly SmoothedPoint[];
+  /** Solo lecturas comparables entre sí (misma procedencia). */
+  fatSeries?: readonly BodyFatPoint[];
   todayLocalDate: string;
 }) {
-  const [selected, setSelected] = useState<number | null>(null);
+  // Un rango se ofrece solo si recorta algo y deja curva que enseñar.
+  const ranges = useMemo(
+    () =>
+      RANGES.filter(({ days }) => {
+        if (days === null) return true;
+        const since = addDays(todayLocalDate, -(days - 1));
+        const inside = series.filter((p) => p.localDate >= since).length;
+        return inside >= 2 && inside < series.length;
+      }),
+    [series, todayLocalDate],
+  );
+  const [range, setRange] = useState<RangeDays>(() =>
+    ranges.some((r) => r.days === 90) ? 90 : null,
+  );
+  const [selected, setSelected] = useState<string | null>(null);
 
   const model = useMemo(() => {
-    if (series.length < 2) return null;
+    const since = range === null ? "" : addDays(todayLocalDate, -(range - 1));
+    const weight: Reading[] = series
+      .filter((p) => p.localDate >= since)
+      .map((p) => ({
+        localDate: p.localDate,
+        raw: p.rawKg,
+        ema: p.emaKg,
+        gapDays: p.gapDays,
+        winsorized: p.winsorized,
+      }));
+    if (weight.length < 2) return null;
+    const fat: Reading[] = fatSeries
+      .filter((p) => p.localDate >= since)
+      .map((p) => ({
+        localDate: p.localDate,
+        raw: p.rawPct,
+        ema: p.emaPct,
+        gapDays: p.gapDays,
+        winsorized: false,
+      }));
 
-    const first = series[0].localDate;
-    const totalDays = Math.max(
-      1,
-      diffDays(first, series[series.length - 1].localDate),
-    );
+    const dates = [
+      ...new Set([...weight, ...fat].map((r) => r.localDate)),
+    ].sort();
+    const first = dates[0];
+    const last = dates[dates.length - 1];
+    const totalDays = Math.max(1, diffDays(first, last));
+    const x = (d: string) => LEFT + (diffDays(first, d) / totalDays) * PLOT_W;
 
-    // Escala vertical: se calcula con la EMA y con los pesajes NO atípicos.
-    // Un error de tecleo de 8,4 kg no puede decidir la escala de todo el
-    // gráfico; se dibuja igualmente, pero en el borde.
-    const enEscala = series.filter((p) => !p.winsorized);
-    const valores = [
-      ...enEscala.map((p) => p.rawKg as number),
-      ...series.map((p) => p.emaKg as number),
-    ];
-    const min = Math.min(...valores);
-    const max = Math.max(...valores);
-    // Margen mínimo de 1 kg: una serie casi plana no debe verse como una
-    // montaña rusa por culpa de un autoescalado agresivo.
-    const margen = Math.max((max - min) * 0.15, 0.5);
-    const yMin = min - margen;
-    const yMax = max + margen;
-    const span = yMax - yMin || 1;
-
-    const x = (localDate: string) =>
-      PAD.left + (diffDays(first, localDate) / totalDays) * PLOT.w;
-    const y = (value: number) => PAD.top + ((yMax - value) / span) * PLOT.h;
-    const yClamped = (value: number) =>
-      Math.min(Math.max(y(value), PAD.top), PAD.top + PLOT.h);
-
-    const points: Plotted[] = series.map((point) => {
-      const raw = point.rawKg as number;
-      const yExacta = y(raw);
-      return {
-        point,
-        x: x(point.localDate),
-        yRaw: yClamped(raw),
-        clipped: yExacta < PAD.top || yExacta > PAD.top + PLOT.h,
-        yEma: yClamped(point.emaKg as number),
-        gapDays: point.gapDays,
-      };
-    });
-
-    // Tramos de la línea suavizada, cortados en los huecos largos.
-    const segments: Plotted[][] = [];
-    let current: Plotted[] = [];
-    for (const p of points) {
-      if (current.length > 0 && p.gapDays > GAP_BREAK_DAYS) {
-        segments.push(current);
-        current = [];
-      }
-      current.push(p);
-    }
-    if (current.length > 0) segments.push(current);
-
-    // Cuatro marcas horizontales, en kilos redondos si caben.
-    const ticks = [0, 1, 2, 3].map((i) => {
-      const value = yMax - (span * i) / 3;
-      return { value, y: y(value) };
-    });
-
-    return { points, segments, ticks, first, last: series[series.length - 1] };
-  }, [series]);
+    const fatTop = TITLE_H + WEIGHT_H + PANEL_GAP + TITLE_H;
+    return {
+      dates,
+      first,
+      last,
+      x,
+      fatTop,
+      bottom: fat.length > 0 ? fatTop + FAT_H : TITLE_H + WEIGHT_H,
+      weight: buildPanel(weight, x, TITLE_H, WEIGHT_H, 2, 4),
+      fat: fat.length > 0 ? buildPanel(fat, x, fatTop, FAT_H, 4, 3) : null,
+    };
+  }, [series, fatSeries, range, todayLocalDate]);
 
   if (!model) return null;
 
-  const activo = selected === null ? null : model.points[selected];
-  const leido = activo ?? model.points[model.points.length - 1];
+  const height = model.bottom + DATES_H;
+  // Al cambiar de rango, el día señalado puede haberse quedado fuera.
+  const active =
+    selected !== null && model.dates.includes(selected) ? selected : null;
+  const readDate = active ?? model.last;
+  const readWeight = model.weight.points.find((p) => p.localDate === readDate);
+  const readFat = model.fat?.points.find((p) => p.localDate === readDate);
 
-  const resumen = `Curva de peso de ${series.length} pesajes, del ${formatShortDate(model.first, todayLocalDate)} al ${formatShortDate(model.last.localDate, todayLocalDate)}. Último pesaje ${formatNumber(model.last.rawKg as number)} kilos.`;
+  const select = (e: React.PointerEvent<SVGSVGElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const svgX = ((e.clientX - rect.left) / rect.width) * W;
+    setSelected(
+      model.dates.reduce((best, d) =>
+        Math.abs(model.x(d) - svgX) < Math.abs(model.x(best) - svgX) ? d : best,
+      ),
+    );
+  };
+
+  const lastWeight = model.weight.points[model.weight.points.length - 1];
+  const lastFat = model.fat?.points[model.fat.points.length - 1];
+  const resumen =
+    `Curva de peso de ${model.weight.points.length} pesajes, del ${formatShortDate(model.first, todayLocalDate)} al ${formatShortDate(model.last, todayLocalDate)}. Último pesaje ${formatNumber(lastWeight.raw)} kilos.` +
+    (lastFat
+      ? ` Debajo, ${model.fat!.points.length} lecturas del porcentaje de grasa. Última ${formatNumber(lastFat.raw)} por ciento.`
+      : "");
+
+  // La tabla accesible lleva SIEMPRE el historial entero, sea cual sea el rango.
+  const weightByDate = new Map(series.map((p) => [p.localDate, p.rawKg]));
+  const fatByDate = new Map(fatSeries.map((p) => [p.localDate, p.rawPct]));
+  const tableDates = [
+    ...new Set([...weightByDate.keys(), ...fatByDate.keys()]),
+  ].sort();
 
   return (
     <div>
-      {/* Lectura del punto señalado. Ocupa sitio siempre para que el gráfico
+      {ranges.length > 1 ? (
+        <div
+          role="group"
+          aria-label="Periodo de la gráfica"
+          className="mb-3 flex gap-1.5"
+        >
+          {ranges.map((r) => (
+            <Button
+              key={r.label}
+              type="button"
+              size="sm"
+              variant={range === r.days ? "secondary" : "ghost"}
+              aria-pressed={range === r.days}
+              className="min-h-9 flex-1"
+              onClick={() => setRange(r.days)}
+            >
+              {r.label}
+            </Button>
+          ))}
+        </div>
+      ) : null}
+
+      {/* Lectura del día señalado. Ocupa sitio siempre para que el gráfico
           no dé un salto al pasar el dedo por encima. */}
       <p className="text-muted-foreground mb-1 text-xs" aria-live="polite">
         <span className="tnum">
-          {formatShortDate(leido.point.localDate, todayLocalDate)}
-        </span>{" "}
-        ·{" "}
-        <span className="tnum text-foreground font-medium">
-          {formatNumber(leido.point.rawKg as number)} kg
+          {formatShortDate(readDate, todayLocalDate)}
         </span>
-        {leido.point.winsorized ? (
-          <span className="text-muted-foreground">
-            {" "}
-            · pesaje atípico, suavizado para la tendencia
-          </span>
+        {readWeight ? (
+          <>
+            {" · "}
+            <span className="tnum text-foreground font-medium">
+              {formatNumber(readWeight.raw)} kg
+            </span>
+          </>
         ) : null}
-        {activo === null ? (
-          <span className="text-muted-foreground"> · último</span>
+        {readFat ? (
+          <>
+            {" · "}
+            <span className="tnum text-foreground font-medium">
+              {formatNumber(readFat.raw)} % grasa
+            </span>
+          </>
         ) : null}
+        {readWeight?.winsorized
+          ? " · pesaje atípico, suavizado para la tendencia"
+          : null}
+        {active === null ? " · último" : null}
       </p>
 
       <svg
-        viewBox={`0 0 ${VIEW.w} ${VIEW.h}`}
+        viewBox={`0 0 ${W} ${height}`}
         className="h-auto w-full touch-pan-y"
         role="img"
         aria-label={resumen}
         onPointerLeave={() => setSelected(null)}
-        onPointerMove={(e) => {
-          const rect = e.currentTarget.getBoundingClientRect();
-          const svgX = ((e.clientX - rect.left) / rect.width) * VIEW.w;
-          let best = 0;
-          for (let i = 1; i < model.points.length; i++) {
-            if (
-              Math.abs(model.points[i].x - svgX) <
-              Math.abs(model.points[best].x - svgX)
-            ) {
-              best = i;
-            }
-          }
-          setSelected(best);
-        }}
+        onPointerDown={select}
+        onPointerMove={select}
       >
-        <g stroke="var(--border)" strokeWidth="1">
-          {model.ticks.map((t) => (
-            <line
-              key={t.value}
-              x1={PAD.left}
-              y1={t.y}
-              x2={VIEW.w - PAD.right}
-              y2={t.y}
-            />
-          ))}
-        </g>
-        <g
-          fill="var(--muted-foreground)"
-          fontSize="11"
-          textAnchor="end"
-          className="tnum"
-        >
-          {model.ticks.map((t) => (
-            <text key={t.value} x={PAD.left - 8} y={t.y + 4}>
-              {formatNumber(t.value)}
-            </text>
-          ))}
-        </g>
+        {active !== null ? (
+          <line
+            x1={model.x(active)}
+            x2={model.x(active)}
+            y1={TITLE_H}
+            y2={model.bottom}
+            stroke="var(--muted-foreground)"
+            strokeWidth="1"
+            opacity="0.5"
+          />
+        ) : null}
+
+        <PanelMarks
+          panel={model.weight}
+          title="Peso (kg)"
+          titleY={12}
+          color="var(--primary)"
+          selected={active}
+          showLine
+        />
+        {model.fat ? (
+          <PanelMarks
+            panel={model.fat}
+            title="Grasa (%)"
+            titleY={model.fatTop - TITLE_H + 12}
+            color="var(--viz-fat)"
+            selected={active}
+            showLine={fatSeries.length >= MIN_FAT_POINTS_FOR_LINE}
+          />
+        ) : null}
+
         {/* Anclados a los extremos: centrados, la mitad de la última fecha
             se salía del viewBox y se veía cortada. */}
         <g fill="var(--muted-foreground)" fontSize="11">
-          <text x={PAD.left} y={VIEW.h - 8} textAnchor="start">
+          <text x={LEFT} y={height - 6} textAnchor="start">
             {formatShortDate(model.first, todayLocalDate)}
           </text>
-          <text x={VIEW.w - PAD.right} y={VIEW.h - 8} textAnchor="end">
-            {formatShortDate(model.last.localDate, todayLocalDate)}
+          <text x={W - RIGHT} y={height - 6} textAnchor="end">
+            {formatShortDate(model.last, todayLocalDate)}
           </text>
         </g>
-
-        {/* Línea suavizada (EMA), partida en los huecos largos. */}
-        {model.segments.map((seg, i) => (
-          <polyline
-            key={i}
-            fill="none"
-            stroke="var(--primary)"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            points={seg.map((p) => `${p.x},${p.yEma}`).join(" ")}
-          />
-        ))}
-
-        {/* Pesajes crudos. */}
-        {model.points.map((p, i) =>
-          p.clipped ? (
-            // Fuera de escala: rombo en el borde, para que no se confunda con
-            // un pesaje normal y se vea que el valor real está más allá.
-            <path
-              key={p.point.localDate}
-              d={`M ${p.x} ${p.yRaw - 5} L ${p.x + 5} ${p.yRaw} L ${p.x} ${p.yRaw + 5} L ${p.x - 5} ${p.yRaw} Z`}
-              fill="var(--muted-foreground)"
-              opacity={selected === i ? 1 : 0.75}
-            >
-              <title>{`${p.point.localDate}: ${formatNumber(p.point.rawKg as number)} kg (fuera de la escala)`}</title>
-            </path>
-          ) : (
-            <circle
-              key={p.point.localDate}
-              cx={p.x}
-              cy={p.yRaw}
-              r={selected === i ? 5 : 3}
-              fill={
-                selected === i ? "var(--primary)" : "var(--muted-foreground)"
-              }
-            >
-              <title>{`${p.point.localDate}: ${formatNumber(p.point.rawKg as number)} kg`}</title>
-            </circle>
-          ),
-        )}
       </svg>
 
-      <div className="text-muted-foreground mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">
-        <span className="flex items-center gap-1.5">
-          <span className="bg-muted-foreground inline-block size-1.5 rounded-full" />
-          Pesajes
-        </span>
-        <span className="flex items-center gap-1.5">
-          <span className="bg-primary inline-block h-0.5 w-4 rounded-full" />
-          Tendencia suavizada
-        </span>
-      </div>
+      <p className="text-muted-foreground mt-1 text-xs">
+        Puntos: lo medido cada día. Línea: tendencia suavizada.
+      </p>
 
       {/* La misma serie en tabla, para lectores de pantalla: un `role="img"`
           con etiqueta resume, pero no deja leer los datos uno a uno. */}
@@ -271,17 +336,136 @@ export function WeightChart({
           <tr>
             <th scope="col">Fecha</th>
             <th scope="col">Peso en kg</th>
+            {fatSeries.length > 0 ? <th scope="col">% de grasa</th> : null}
           </tr>
         </thead>
         <tbody>
-          {model.points.map((p) => (
-            <tr key={p.point.localDate}>
-              <th scope="row">{p.point.localDate}</th>
-              <td>{formatNumber(p.point.rawKg as number)}</td>
-            </tr>
-          ))}
+          {tableDates.map((d) => {
+            const kilos = weightByDate.get(d);
+            const pct = fatByDate.get(d);
+            return (
+              <tr key={d}>
+                <th scope="row">{d}</th>
+                <td>
+                  {kilos === undefined ? "sin dato" : formatNumber(kilos)}
+                </td>
+                {fatSeries.length > 0 ? (
+                  <td>{pct === undefined ? "sin dato" : formatNumber(pct)}</td>
+                ) : null}
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>
+  );
+}
+
+function PanelMarks({
+  panel,
+  title,
+  titleY,
+  color,
+  selected,
+  showLine,
+}: {
+  panel: Panel;
+  title: string;
+  titleY: number;
+  color: string;
+  selected: string | null;
+  showLine: boolean;
+}) {
+  return (
+    <g>
+      <line
+        x1={LEFT}
+        x2={LEFT + 12}
+        y1={titleY - 4}
+        y2={titleY - 4}
+        stroke={color}
+        strokeWidth="2.5"
+        strokeLinecap="round"
+      />
+      <text
+        x={LEFT + 19}
+        y={titleY}
+        fontSize="12"
+        fontWeight="500"
+        fill="var(--foreground)"
+      >
+        {title}
+      </text>
+      {panel.ticks.map((t) => (
+        <g key={t.value}>
+          <line
+            x1={LEFT}
+            x2={W - RIGHT}
+            y1={t.y}
+            y2={t.y}
+            stroke="var(--border)"
+            strokeWidth="1"
+          />
+          <text
+            x={LEFT - 7}
+            y={t.y + 4}
+            fontSize="11"
+            textAnchor="end"
+            fill="var(--muted-foreground)"
+            className="tnum"
+          >
+            {formatNumber(t.value, Number.isInteger(t.value) ? 0 : 1)}
+          </text>
+        </g>
+      ))}
+
+      {/* Lo medido, recesivo: la lectura importante es la línea. */}
+      {panel.points.map((p) =>
+        p.clipped ? (
+          // Fuera de escala: rombo en el borde, para que se vea que el valor
+          // real está más allá.
+          <path
+            key={p.localDate}
+            d={`M ${p.x} ${p.yRaw - 4} l 4 4 l -4 4 l -4 -4 Z`}
+            fill="var(--muted-foreground)"
+          />
+        ) : (
+          <circle
+            key={p.localDate}
+            cx={p.x}
+            cy={p.yRaw}
+            r={showLine ? 2 : 3}
+            fill={showLine ? "var(--muted-foreground)" : color}
+            opacity={showLine ? 0.7 : 1}
+          />
+        ),
+      )}
+      {showLine
+        ? panel.segments.map((seg) => (
+            <polyline
+              key={seg[0].localDate}
+              fill="none"
+              stroke={color}
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              points={seg.map((p) => `${p.x},${p.yEma}`).join(" ")}
+            />
+          ))
+        : null}
+      {panel.points
+        .filter((p) => p.localDate === selected)
+        .map((p) => (
+          <circle
+            key={p.localDate}
+            cx={p.x}
+            cy={p.yRaw}
+            r="5"
+            fill={color}
+            stroke="var(--card)"
+            strokeWidth="2"
+          />
+        ))}
+    </g>
   );
 }

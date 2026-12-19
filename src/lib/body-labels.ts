@@ -79,8 +79,10 @@ const nf = (digits: number) =>
 
 /** Número con coma decimal y signo explícito. `+0,4` · `−0,4`. */
 export function formatSigned(value: number, digits = 2): string {
+  // El signo es el de la cifra que se ENSEÑA: −0,04 con un decimal es ±0,0.
+  const rounded = Number(value.toFixed(digits));
   // El menos tipográfico (−, U+2212) y no el guion: se alinea con las cifras.
-  const sign = value > 0 ? "+" : value < 0 ? "−" : "±";
+  const sign = rounded > 0 ? "+" : rounded < 0 ? "−" : "±";
   return `${sign}${nf(digits).format(Math.abs(value))}`;
 }
 

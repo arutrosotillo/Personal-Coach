@@ -617,6 +617,78 @@ describe("% graso", () => {
   });
 });
 
+describe("composición: qué parte del cambio de peso es grasa", () => {
+  /** Dos semanas de lecturas diarias, una al principio y otra al final. */
+  function dosExtremos(
+    antes: { kg: number; pct: number },
+    ahora: { kg: number; pct: number },
+  ): BodyMeasurementPoint[] {
+    const semana = (
+      hasta: number,
+      v: { kg: number; pct: number },
+    ): BodyMeasurementPoint[] =>
+      Array.from({ length: 7 }, (_, i) =>
+        medicion(addDays(HOY, -(hasta + 6 - i)), {
+          weightKg: v.kg,
+          bodyFatPct: v.pct,
+          bodyFatReliability: "ESTIMATED",
+        }),
+      );
+    return [...semana(50, antes), ...semana(0, ahora)];
+  }
+
+  it("perder grasa conservando lo demás: los kilos cuadran", () => {
+    // 80 kg al 20 % (16 kg de grasa) → 76 kg al 16,5 % (12,54 kg).
+    const { composition } = analiza(
+      dosExtremos({ kg: 80, pct: 20 }, { kg: 76, pct: 16.5 }),
+    ).bodyFat;
+    expect(composition?.weightChangeKg).toBeCloseTo(-4, 10);
+    expect(composition?.fatChangeKg).toBeCloseTo(-3.46, 10);
+    expect(composition?.leanChangeKg).toBeCloseTo(-0.54, 10);
+    expect(composition?.fat).toBe("DOWN");
+    expect(composition?.lean).toBe("HELD");
+  });
+
+  it("perder peso con el % clavado delata la masa magra perdida", () => {
+    // El porcentaje solo diría «sin cambio»: en kilos, 6,4 de los 8 son magros.
+    const r = analiza(dosExtremos({ kg: 84, pct: 20 }, { kg: 76, pct: 20 }));
+    expect(r.bodyFat.status).toBe("NOT_INTERPRETABLE");
+    expect(r.bodyFat.composition?.leanChangeKg).toBeCloseTo(-6.4, 10);
+    expect(r.bodyFat.composition?.lean).toBe("DOWN");
+  });
+
+  it("por debajo del error en kilos, ninguna de las dos partes se mueve", () => {
+    const { composition } = analiza(
+      dosExtremos({ kg: 75, pct: 18 }, { kg: 75.5, pct: 18.8 }),
+    ).bodyFat;
+    // 2 puntos sobre 75,25 kg.
+    expect(composition?.minInterpretableChangeKg).toBeCloseTo(1.505, 10);
+    expect(composition?.fat).toBe("HELD");
+    expect(composition?.lean).toBe("HELD");
+  });
+
+  it("sin peso en uno de los extremos no hay reparto", () => {
+    const puntos = dosExtremos({ kg: 80, pct: 20 }, { kg: 76, pct: 16 });
+    const r = analiza(
+      puntos.map((p, i) => (i < 7 ? { ...p, weightKg: null } : p)),
+    );
+    expect(r.bodyFat.status).toBe("DECREASING");
+    expect(r.bodyFat.composition).toBeNull();
+  });
+
+  it("la serie para dibujar solo trae lecturas comparables", () => {
+    const r = analiza([
+      medicion(addDays(HOY, -40), {
+        bodyFatPct: 25,
+        bodyFatReliability: "MEASURED",
+      }),
+      ...dosExtremos({ kg: 80, pct: 20 }, { kg: 76, pct: 16 }),
+    ]);
+    expect(r.bodyFat.series).toHaveLength(14);
+    expect(r.bodyFat.series.some((p) => p.rawPct === 25)).toBe(false);
+  });
+});
+
 describe("comparación con el objetivo", () => {
   const perdida: BodyGoalInput = {
     type: "FAT_LOSS",

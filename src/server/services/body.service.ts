@@ -6,6 +6,7 @@ import {
 } from "@/core/body";
 import type {
   BodyAnalysis,
+  BodyFatPoint,
   BodyGoalInput,
   BodyMeasurementPoint,
   CheckInEvaluation,
@@ -100,6 +101,8 @@ export interface BodyProgressView {
    * pasada del motor, sin objetivo y sin recorte de fase.
    */
   chartSeries: readonly SmoothedPoint[];
+  /** % graso de todo el historial, solo lecturas comparables. Para dibujar. */
+  fatSeries: readonly BodyFatPoint[];
   /** Día en que empezó la fase actual, para marcarla en el gráfico. */
   phaseStartLocalDate: string | null;
   history: readonly BodyMeasurementRecord[];
@@ -236,6 +239,7 @@ export async function getBodyProgress(
   return {
     analysis,
     chartSeries: full.weight.series,
+    fatSeries: full.bodyFat.series,
     phaseStartLocalDate: goalRow?.startDate ?? null,
     history,
     checkIn: evaluateCheckIn(points, todayLocalDate),

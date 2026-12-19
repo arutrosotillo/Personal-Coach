@@ -83,6 +83,8 @@
      oscuro (ΔE ≥ 23 en protan, deutan y tritan). No son colores de estado. */
   --viz-1: #c97f05;
   --viz-2: #3b8fd0;
+  /* % de grasa. Validado junto al acento ámbar (ΔE ≥ 13 en los tres tipos). */
+  --viz-fat: #d55181;
   /* Color de IDENTIDAD de cada tema (icono y curva), no de estado: que algo
      sea verde no significa que vaya bien. */
   --tone-weight: #4aa3e0;

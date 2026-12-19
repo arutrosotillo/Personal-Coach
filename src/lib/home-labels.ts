@@ -1,4 +1,9 @@
-import type { BodyFatAnalysis, WeightTrendStatus } from "@/core/body";
+import type {
+  BodyFatAnalysis,
+  CompositionChange,
+  MassDirection,
+  WeightTrendStatus,
+} from "@/core/body";
 import { diffDays } from "@/core/dates";
 import type { PerformanceAssessment } from "@/core/insights";
 import { formatShortDate, formatSigned } from "@/lib/body-labels";
@@ -98,4 +103,30 @@ export function bodyFatLine(
         ? "Faltan lecturas para ver una tendencia"
         : `Tendencia a partir del ${formatShortDate(bodyFat.trendAvailableFrom, todayLocalDate)}`,
   };
+}
+
+/**
+ * Qué parte del cambio de peso es grasa, en una frase. `null` si ninguna de
+ * las dos partes supera el error: entonces no hay reparto que contar.
+ *
+ * «Masa magra» y no «músculo»: la báscula mete ahí también el agua.
+ */
+export function compositionHeadline(
+  composition: CompositionChange | null,
+): string | null {
+  if (!composition) return null;
+  const { fat, lean } = composition;
+  const headlines: Record<`${MassDirection}_${MassDirection}`, string | null> =
+    {
+      DOWN_DOWN: "Has perdido grasa y también masa magra",
+      DOWN_HELD: "Lo que has perdido es sobre todo grasa",
+      DOWN_UP: "Menos grasa y más masa magra",
+      HELD_DOWN: "Lo que has perdido es sobre todo masa magra",
+      HELD_HELD: null,
+      HELD_UP: "Lo que has ganado es sobre todo masa magra",
+      UP_DOWN: "Más grasa y menos masa magra",
+      UP_HELD: "Lo que has ganado es sobre todo grasa",
+      UP_UP: "Has ganado grasa y también masa magra",
+    };
+  return headlines[`${fat}_${lean}`];
 }

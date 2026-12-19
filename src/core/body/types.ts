@@ -226,6 +226,33 @@ export interface WaistAnalysis {
   measurementsUsed: number;
 }
 
+/** Una lectura de % graso, para dibujar. Siempre de una sola procedencia. */
+export interface BodyFatPoint {
+  localDate: string;
+  rawPct: PctPoints;
+  /** Media móvil exponencial. SOLO para dibujar: no decide nada. */
+  emaPct: PctPoints;
+  gapDays: number;
+}
+
+/** Hacia dónde va una parte del peso, si supera el error del método. */
+export type MassDirection = "UP" | "DOWN" | "HELD";
+
+/**
+ * Reparto del cambio de peso entre grasa y lo demás. «Masa magra» es todo lo
+ * que no es grasa: músculo, sí, pero también agua y glucógeno. Ninguna báscula
+ * los separa, así que aquí no se habla nunca de músculo a secas.
+ */
+export interface CompositionChange {
+  weightChangeKg: number;
+  fatChangeKg: number;
+  leanChangeKg: number;
+  fat: MassDirection;
+  lean: MassDirection;
+  /** Por debajo de esto, el cambio en kg no se distingue del error. */
+  minInterpretableChangeKg: number;
+}
+
 export interface BodyFatAnalysis {
   status: BodyFatTrendStatus;
   reasonCode: BodyReasonCode | null;
@@ -257,6 +284,13 @@ export interface BodyFatAnalysis {
    * hay lecturas y todavía no bastan: un "faltan datos" sin fecha no dice nada.
    */
   trendAvailableFrom: string | null;
+  /**
+   * De qué se compone el cambio de peso. `null` mientras no haya tendencia
+   * posible o falte el peso en alguno de los dos extremos.
+   */
+  composition: CompositionChange | null;
+  /** Lecturas con la misma procedencia que la última, sin horizonte. */
+  series: readonly BodyFatPoint[];
 }
 
 /**

@@ -116,6 +116,8 @@ describe("formato numérico es-ES", () => {
 
   it("el cero no finge dirección", () => {
     expect(formatSigned(0)).toBe("±0,00");
+    // Y un resto que se redondea a cero tampoco lleva signo.
+    expect(formatSigned(-0.04, 1)).toBe("±0,0");
   });
 
   it("el intervalo se lee como un rango, no como una nota", () => {

@@ -16,11 +16,14 @@ import {
   type BodyAnalysisInput,
   type BodyConfidence,
   type BodyFatAnalysis,
+  type BodyFatPoint,
   type BodyMeasurementPoint,
   type Cm,
+  type CompositionChange,
   type GoalComparison,
   type Kg,
   type LinearTrend,
+  type MassDirection,
   type PctPoints,
   type SmoothedPoint,
   type WaistAnalysis,
@@ -43,7 +46,7 @@ import {
  * esta implementación.
  */
 
-export const BODY_ENGINE_VERSION = "1.1.0";
+export const BODY_ENGINE_VERSION = "1.2.0";
 
 // ── Normalización de la serie ────────────────────────────────────────────────
 
@@ -479,7 +482,82 @@ const emptyBodyFat = (config: BodyConfig): BodyFatAnalysis => ({
   spanDays: null,
   measurementsUsed: 0,
   trendAvailableFrom: null,
+  composition: null,
+  series: [],
 });
+
+type FatPoint = NormalizedPoint & {
+  bodyFatPct: number;
+  bodyFatReliability: BodyFatReliability;
+};
+
+/** La serie para dibujar: solo lecturas comparables entre sí. */
+function bodyFatSeries(points: readonly FatPoint[]): BodyFatPoint[] {
+  // Sin winsorizar: el recorte está calibrado para kilos y en puntos de grasa
+  // se comería variaciones normales de la báscula.
+  const ema = exponentialMovingAverage(
+    points.map((p) => ({ dayOffset: p.dayOffset, value: p.bodyFatPct })),
+    undefined,
+    Number.POSITIVE_INFINITY,
+  );
+  return points.map((p, i) => ({
+    localDate: p.localDate,
+    rawPct: pctPoints(p.bodyFatPct),
+    emaPct: pctPoints(ema[i].ema),
+    gapDays: ema[i].gapDays,
+  }));
+}
+
+/**
+ * Reparte el cambio de peso entre grasa y masa magra.
+ *
+ * El error del cambio de % graso, pasado a kilos, es el umbral de las dos
+ * partes: 2 puntos sobre 75 kg son 1,5 kg. Se juzga en KILOS y no por el
+ * estado del porcentaje, porque perder 8 kg con el % clavado es perder sobre
+ * todo masa magra, y el porcentaje solo diría «sin cambio».
+ */
+function compositionChange(
+  first: readonly FatPoint[],
+  last: readonly FatPoint[],
+  config: BodyConfig,
+): CompositionChange | null {
+  const average = (points: readonly FatPoint[]) => {
+    const weighed = points.flatMap((p) =>
+      p.weightKg === null
+        ? []
+        : [{ weight: p.weightKg, fat: (p.weightKg * p.bodyFatPct) / 100 }],
+    );
+    return weighed.length === 0
+      ? null
+      : {
+          weight: mean(weighed.map((w) => w.weight)),
+          fat: mean(weighed.map((w) => w.fat)),
+        };
+  };
+  const from = average(first);
+  const to = average(last);
+  if (!from || !to) return null;
+
+  const weightChangeKg = to.weight - from.weight;
+  const fatChangeKg = to.fat - from.fat;
+  const leanChangeKg = weightChangeKg - fatChangeKg;
+  const minInterpretableChangeKg =
+    (config.bodyFatMinChangePp / 100) * ((from.weight + to.weight) / 2);
+  const direction = (change: number): MassDirection =>
+    Math.abs(change) < minInterpretableChangeKg
+      ? "HELD"
+      : change > 0
+        ? "UP"
+        : "DOWN";
+  return {
+    weightChangeKg,
+    fatChangeKg,
+    leanChangeKg,
+    fat: direction(fatChangeKg),
+    lean: direction(leanChangeKg),
+    minInterpretableChangeKg,
+  };
+}
 
 /**
  * % graso. Métrica SECUNDARIA, y el motor lo trata como tal a propósito.
@@ -500,18 +578,19 @@ function analyzeBodyFat(
   config: BodyConfig,
 ): BodyFatAnalysis {
   const from = addDays(todayLocalDate, -(config.bodyFatLookbackDays - 1));
-  const withFat = points.filter(
-    (
-      p,
-    ): p is NormalizedPoint & {
-      bodyFatPct: number;
-      bodyFatReliability: BodyFatReliability;
-    } =>
-      p.bodyFatPct !== null &&
-      p.bodyFatReliability !== null &&
-      diffDays(from, p.localDate) >= 0,
+  const allFat = points.filter(
+    (p): p is FatPoint =>
+      p.bodyFatPct !== null && p.bodyFatReliability !== null,
   );
-  if (withFat.length === 0) return emptyBodyFat(config);
+  if (allFat.length === 0) return emptyBodyFat(config);
+  const series = bodyFatSeries(
+    allFat.filter(
+      (p) =>
+        p.bodyFatReliability === allFat[allFat.length - 1].bodyFatReliability,
+    ),
+  );
+  const withFat = allFat.filter((p) => diffDays(from, p.localDate) >= 0);
+  if (withFat.length === 0) return { ...emptyBodyFat(config), series };
 
   const last = withFat[withFat.length - 1];
   const reliability = last.bodyFatReliability;
@@ -531,6 +610,7 @@ function analyzeBodyFat(
     comparedReliability: reliability,
     excludedByReliability: excluded,
     measurementsUsed: comparable.length,
+    series,
   };
 
   if (comparable.length < config.bodyFatMinMeasurements) {
@@ -564,16 +644,17 @@ function analyzeBodyFat(
   // otra: con la báscula conectada hay una al día y la impedancia se mueve un
   // punto o dos por un vaso de agua. Con lecturas sueltas cada ventana tiene una
   // sola y el resultado es el de siempre.
-  const lecturaMedia = (desde: string, hasta: string) =>
-    mean(
-      comparable
-        .filter((p) => p.localDate >= desde && p.localDate <= hasta)
-        .map((p) => p.bodyFatPct),
-    );
   const ventana = config.bodyFatWindowDays - 1;
+  const firstWeek = comparable.filter(
+    (p) => p.localDate <= addDays(first.localDate, ventana),
+  );
+  const lastWeek = comparable.filter(
+    (p) => p.localDate >= addDays(last.localDate, -ventana),
+  );
   const changePp =
-    lecturaMedia(addDays(last.localDate, -ventana), last.localDate) -
-    lecturaMedia(first.localDate, addDays(first.localDate, ventana));
+    mean(lastWeek.map((p) => p.bodyFatPct)) -
+    mean(firstWeek.map((p) => p.bodyFatPct));
+  const composition = compositionChange(firstWeek, lastWeek, config);
   if (Math.abs(changePp) < config.bodyFatMinChangePp) {
     return {
       ...emptyBodyFat(config),
@@ -582,6 +663,7 @@ function analyzeBodyFat(
       reasonCode: "BODY_FAT_CHANGE_BELOW_ERROR",
       changePp,
       spanDays,
+      composition,
     };
   }
 
@@ -594,6 +676,7 @@ function analyzeBodyFat(
     confidence: reliability === "MEASURED" ? "MEDIUM" : "LOW",
     changePp,
     spanDays,
+    composition,
   };
 }
 

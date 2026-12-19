@@ -144,6 +144,7 @@ Detalle de comportamiento en `TRAINING_ENGINE.md` §1f. Lo esencial para el mode
 - **Cuenta desde la conexión** (`createdAt`): los pesajes anteriores no se importan nunca. Reconectar la misma cuenta conserva la fecha; otra cuenta empieza de cero.
 - **Sin webhook**: se sincroniza al abrir la app y con `lastUpdateCursor` llega todo lo acumulado. El cursor avanza después de guardar; repetir una página es inofensivo. `lastAttemptAt` es a la vez el límite de frecuencia y el cerrojo que impide renovar dos veces el mismo token.
 - **% graso**: entra con `bodyFatReliability = SMART_SCALE`, que no se compara con `MEASURED` ni con `ESTIMATED`. Se usa su cambio, comparando la media de los primeros y los últimos 7 días, y solo se afirma con ≥ 28 días y ≥ 2 puntos. No alimenta kcal, macros ni cargas.
+- **Composición**: con la misma comparación se reparte el cambio de peso en grasa y masa magra (kg). El umbral es el error del % pasado a kilos (2 puntos sobre 75 kg = 1,5 kg) y se aplica a cada parte, también cuando el % no se mueve: perder 8 kg con el % clavado es perder sobre todo masa magra. La masa magra incluye agua, así que nunca se presenta como músculo. Es informativa: ningún motor decide con ella.
 - Una báscula distinta puede marcar unas décimas más o menos: los motores no corrigen ese salto.
 - Migración `20261219130000_withings_connection`, 100 % aditiva.
 
