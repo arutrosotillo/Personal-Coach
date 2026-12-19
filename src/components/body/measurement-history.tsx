@@ -47,7 +47,7 @@ function toInput(value: number | null): string {
   return value === null ? "" : String(value).replace(".", ",");
 }
 
-/** Fila vacía de hoy, para poder anotar cintura o % graso sin salir de aquí. */
+/** Fila vacía, para anotar hoy o un día que se quedó sin apuntar. */
 const NUEVA: HistoryRow = {
   id: "nueva",
   localDate: "",
@@ -60,39 +60,47 @@ const NUEVA: HistoryRow = {
 export function MeasurementHistory({
   rows,
   todayLocalDate,
-  hasTodayRow,
+  takenDates,
 }: {
   rows: readonly HistoryRow[];
   todayLocalDate: string;
-  /** Si hoy ya tiene fila, se edita desde la lista y no se ofrece añadir. */
-  hasTodayRow: boolean;
+  /**
+   * Días que ya tienen medición, también los que no se ven en la lista. Guardar
+   * declara el día entero, así que añadir encima de uno borraría lo que no se
+   * reescriba: esos días se editan, no se añaden.
+   */
+  takenDates: readonly string[];
 }) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
-  const [addingToday, setAddingToday] = useState(false);
+  const [adding, setAdding] = useState(false);
 
   return (
     <ul className="divide-border divide-y">
-      {!hasTodayRow ? (
-        <li className="py-3">
-          {addingToday ? (
-            <EditRow
-              row={{ ...NUEVA, localDate: todayLocalDate }}
-              todayLocalDate={todayLocalDate}
-              onDone={() => setAddingToday(false)}
-            />
-          ) : (
-            <Button
-              type="button"
-              variant="secondary"
-              className="min-h-11 w-full"
-              onClick={() => setAddingToday(true)}
-            >
-              Añadir medición de hoy
-            </Button>
-          )}
-        </li>
-      ) : null}
+      <li className="py-3">
+        {adding ? (
+          <EditRow
+            row={{
+              ...NUEVA,
+              localDate: takenDates.includes(todayLocalDate)
+                ? ""
+                : todayLocalDate,
+            }}
+            takenDates={takenDates}
+            todayLocalDate={todayLocalDate}
+            onDone={() => setAdding(false)}
+          />
+        ) : (
+          <Button
+            type="button"
+            variant="secondary"
+            className="min-h-11 w-full"
+            onClick={() => setAdding(true)}
+          >
+            Añadir medición
+          </Button>
+        )}
+      </li>
       {rows.map((row) => (
         <li key={row.id} className="py-3">
           {editingId === row.id ? (
@@ -238,10 +246,13 @@ function ReadRow({
 
 function EditRow({
   row,
+  takenDates,
   todayLocalDate,
   onDone,
 }: {
   row: HistoryRow;
+  /** Solo al añadir: se puede elegir el día, menos los que ya tienen medición. */
+  takenDates?: readonly string[];
   todayLocalDate: string;
   onDone: () => void;
 }) {
@@ -252,13 +263,14 @@ function EditRow({
     row.bodyFatReliability ?? "ESTIMATED",
   );
   const [pending, startTransition] = useTransition();
-  const fecha = formatShortDate(row.localDate, todayLocalDate);
+  const [localDate, setLocalDate] = useState(row.localDate);
+  const taken = takenDates?.includes(localDate) ?? false;
   const fatValue = parseDecimalInput(fat);
 
   function save() {
     startTransition(async () => {
       const result = await saveBodyMeasurementAction({
-        localDate: row.localDate,
+        localDate,
         weightKg: parseDecimalInput(weight),
         waistCm: parseDecimalInput(waist),
         bodyFatPct: fatValue,
@@ -270,14 +282,40 @@ function EditRow({
         toast.error(result.error ?? "No se pudo guardar la medición.");
         return;
       }
-      toast.success(`Medición del ${fecha} guardada.`);
+      toast.success(
+        `Medición del ${formatShortDate(localDate, todayLocalDate)} guardada.`,
+      );
       onDone();
     });
   }
 
   return (
     <div className="space-y-3">
-      <p className="tnum text-muted-foreground text-xs">Editando {fecha}</p>
+      {takenDates ? (
+        <div>
+          <Label htmlFor={`d-${row.id}`} className="mb-1 block text-xs">
+            Día
+          </Label>
+          <Input
+            id={`d-${row.id}`}
+            type="date"
+            max={todayLocalDate}
+            value={localDate}
+            disabled={pending}
+            onChange={(e) => setLocalDate(e.target.value)}
+            className="tnum min-h-11"
+          />
+          {taken ? (
+            <p role="alert" className="text-muted-foreground mt-1 text-xs">
+              Ese día ya tiene medición: edítala en la lista.
+            </p>
+          ) : null}
+        </div>
+      ) : (
+        <p className="tnum text-muted-foreground text-xs">
+          Editando {formatShortDate(localDate, todayLocalDate)}
+        </p>
+      )}
       <div className="grid grid-cols-2 gap-3">
         <div>
           <Label htmlFor={`w-${row.id}`} className="mb-1 block text-xs">
@@ -359,7 +397,7 @@ function EditRow({
           type="button"
           size="sm"
           className="min-h-9"
-          disabled={pending}
+          disabled={pending || taken || localDate === ""}
           onClick={save}
         >
           Guardar

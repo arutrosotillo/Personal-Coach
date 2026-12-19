@@ -140,8 +140,38 @@ test("borrar pide confirmación y no borra a la primera", async ({ page }) => {
   ).toBeVisible();
   // Sin ninguna fila, la pantalla ofrece crear la de hoy.
   await expect(
-    page.getByRole("button", { name: "Añadir medición de hoy" }),
+    page.getByRole("button", { name: "Añadir medición" }),
   ).toBeVisible();
+});
+
+test("anotar un día pasado, sin poder pisar uno que ya tiene medición", async ({
+  page,
+}) => {
+  const ayer = new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "Europe/Madrid",
+  }).format(Date.now() - 86_400_000);
+  await page.goto("/progress");
+  await page.getByRole("button", { name: "Añadir medición" }).click();
+  await page.getByLabel("Día").fill(ayer);
+  await page.getByLabel("Peso (kg)").fill("82,4");
+  await page.getByLabel("% graso").fill("18");
+  await page.getByLabel("Cómo lo mediste").selectOption("SMART_SCALE");
+  await page.getByRole("button", { name: "Guardar" }).click();
+  await expect(page.getByText(/Medición del .* guardada/)).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("82,4 kg · 18,0 % grasa")).toBeVisible();
+
+  // Guardar declara el día entero: añadir encima borraría lo anterior.
+  await page.getByRole("button", { name: "Añadir medición" }).click();
+  await page.getByLabel("Día").fill(ayer);
+  await expect(page.getByText(/Ese día ya tiene medición/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Guardar" })).toBeDisabled();
+  await page.getByRole("button", { name: "Cancelar" }).click();
+
+  // La base e2e es compartida: se deja como estaba.
+  await page.getByRole("button", { name: /^Borrar la medición/ }).click();
+  await page.getByRole("button", { name: "Borrar", exact: true }).click();
+  await expect(page.getByText(/borrada/)).toBeVisible();
 });
 
 test("la pantalla funciona en móvil estrecho y en escritorio", async ({

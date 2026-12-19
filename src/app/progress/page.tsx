@@ -109,7 +109,6 @@ export default async function ProgressPage() {
       ? targetWeightStatus(goal.expectedDirection, goal.kgToTargetWeight)
       : null;
   const hoy = history.find((m) => m.localDate === todayLocalDate);
-  const hasTodayRow = hoy !== undefined;
 
   // Historial RECIENTE: con pesaje diario, medio año son 180 filas y la
   // pantalla deja de servir para nada. La serie completa sigue en la curva y
@@ -421,7 +420,7 @@ export default async function ProgressPage() {
             <MeasurementHistory
               rows={recientes}
               todayLocalDate={todayLocalDate}
-              hasTodayRow={hasTodayRow}
+              takenDates={history.map((m) => m.localDate)}
             />
             {history.length > RECIENTES ? (
               <p className="text-muted-foreground tnum mt-3 text-xs">
