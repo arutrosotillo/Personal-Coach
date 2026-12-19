@@ -1,53 +1,59 @@
+import { headers } from "next/headers";
 import Link from "next/link";
 
-import { isCoachConfigured } from "@/ai/config";
 import { AppShell } from "@/components/layout/app-shell";
 import { Button } from "@/components/ui/button";
+import { LinkList } from "@/components/layout/link-list";
 import { LogoutButton } from "@/components/layout/logout-button";
+import { WithingsCard } from "@/components/settings/withings-card";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { workActivityLabel } from "@/lib/labels";
 import { getCurrentProfileOverview } from "@/server/auth/current-user";
+import { getWithingsConnection } from "@/server/services/withings.service";
+import { withingsRedirectUri } from "@/server/withings/client";
 
 export const dynamic = "force-dynamic";
 
-export default async function SettingsPage() {
-  const overview = await getCurrentProfileOverview();
-  const coachReady = isCoachConfigured();
+/** La dirección pública de la app, tal como la ve el navegador. */
+async function appOrigin(): Promise<string> {
+  const h = await headers();
+  const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000";
+  const proto =
+    h.get("x-forwarded-proto") ??
+    (host.startsWith("localhost") ? "http" : "https");
+  return `${proto}://${host}`;
+}
+
+export default async function SettingsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ withings?: string | string[] }>;
+}) {
+  const [overview, params, origin] = await Promise.all([
+    getCurrentProfileOverview(),
+    searchParams,
+    appOrigin(),
+  ]);
+  const withings = overview
+    ? await getWithingsConnection(overview.profile.id)
+    : null;
 
   return (
     <AppShell>
-      <h1 className="mb-4 text-2xl font-semibold">Ajustes</h1>
-
-      <Card className="mb-4">
-        <CardHeader>
-          <CardTitle className="text-base">Ciencia y coach</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-2">
-          <p className="text-muted-foreground text-sm">
-            AI Coach:{" "}
-            {coachReady ? (
-              <span>configurado</span>
-            ) : (
-              <span>
-                no configurado — añade <code>OPENAI_API_KEY</code> a tu{" "}
-                <code>.env</code>
-              </span>
-            )}
-            .
-          </p>
-          <Button
-            nativeButton={false}
-            render={<Link href="/science" />}
-            variant="secondary"
-            className="min-h-11 w-full"
-          >
-            Filosofía, evidencia y bibliografía
-          </Button>
-        </CardContent>
-      </Card>
+      <h1 className="mb-5 text-3xl font-semibold tracking-tight">Ajustes</h1>
 
       {overview ? (
-        <div className="space-y-4">
+        <div className="space-y-3">
+          {withings ? (
+            <WithingsCard
+              connection={withings}
+              result={
+                typeof params.withings === "string" ? params.withings : null
+              }
+              callbackUrl={withingsRedirectUri(origin)}
+              now={new Date()}
+            />
+          ) : null}
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Perfil</CardTitle>
@@ -97,34 +103,12 @@ export default async function SettingsPage() {
             <CardContent className="text-muted-foreground space-y-2 text-sm">
               <p>
                 Todo se guarda en tu propia base de datos PostgreSQL, a la que
-                solo accedes tú. Sin cuentas de terceros, sin analítica, sin
-                rastreadores.
+                solo accedes tú. Sin analítica y sin rastreadores.
               </p>
               <p>
-                {coachReady ? (
-                  <>
-                    <span className="text-foreground">
-                      El AI Coach está activo
-                    </span>
-                    , así que es la única salida de datos de la app: cuando
-                    pulsas un botón del coach, tu entrenamiento reciente
-                    (sesiones, cargas, repeticiones, RIR y las notas que
-                    escribas) viaja a OpenAI. No se envían tu nombre, tu edad,
-                    tu peso ni tus medidas, y nada se guarda allí. Para
-                    desactivarlo, quita <code>OPENAI_API_KEY</code> de tu
-                    fichero <code>.env</code> y reinicia.
-                  </>
-                ) : (
-                  <>
-                    El AI Coach está desactivado (no hay{" "}
-                    <code>OPENAI_API_KEY</code>), así que ahora mismo{" "}
-                    <span className="text-foreground">
-                      tus datos no salen hacia ningún tercero
-                    </span>
-                    . Si lo activas, tu entrenamiento reciente viajará a OpenAI
-                    cuando pulses un botón del coach.
-                  </>
-                )}
+                {withings?.connected
+                  ? "La app lee de Withings tu peso y tu % de grasa. No le envía nada de lo que guardas aquí."
+                  : "Tus datos no salen hacia ningún tercero. Si conectas Withings, la app solo lee de allí: no le envía nada."}
               </p>
               <p>
                 Copia de seguridad manual: <code>pnpm db:backup</code> guarda un
@@ -146,7 +130,19 @@ export default async function SettingsPage() {
         </div>
       )}
 
-      <Card className="mt-4">
+      <div className="mt-3">
+        <LinkList
+          items={[
+            {
+              href: "/science",
+              label: "Ciencia",
+              detail: "Por qué la app te dice lo que te dice, con sus fuentes",
+            },
+          ]}
+        />
+      </div>
+
+      <Card className="mt-3">
         <CardHeader>
           <CardTitle className="text-base">Sesión</CardTitle>
         </CardHeader>

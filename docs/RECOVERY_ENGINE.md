@@ -6,7 +6,7 @@
 >
 > Ojo con una diferencia de fondo: este documento propone **imputar 3 (neutro)** cuando falta una señal. La regla vigente desde F3.2c es la contraria — **lo que no se registró no se imputa nunca**.
 
-Motor puro determinista e independiente (`src/core/engines/recovery/`, F3). Produce **señales estructuradas**, jamás un "recovery score" numérico pseudocientífico. Training Engine y Nutrition Engine consumen su salida; Coach AI (F6) la usa para explicar relaciones, nunca la calcula.
+Motor puro determinista e independiente (`src/core/engines/recovery/`, F3). Produce **señales estructuradas**, jamás un "recovery score" numérico pseudocientífico. Training Engine y Nutrition Engine consumen su salida.
 
 ## Inputs
 
@@ -52,7 +52,6 @@ Cada señal lleva su explicación con números ("fatiga reportada 4,3/5 de media
 - **Nutrition Engine — R5**: energía ≤2/5 sostenida cuenta como "rendimiento deteriorándose" para subir kcal.
 - **Safety Engine**: dolor ≥4/5 repetido en el mismo ejercicio → congelar progresión y sugerir profesional.
 - **UI (F5)**: alertas de recuperación en Dashboard con las señales crudas.
-- **Coach AI (F6)**: explica relaciones ("el descenso coincide con una semana marcada como exámenes y menos sueño") sin recalcular nada y sin afirmar causalidad.
 
 ## Qué NO hace
 

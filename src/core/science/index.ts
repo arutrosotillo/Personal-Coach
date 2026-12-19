@@ -3,10 +3,8 @@ import type { ProgressionReasonCode } from "@/core/training/progression";
 /**
  * FUENTE ÚNICA de la filosofía, las reglas explicadas y la bibliografía.
  *
- * La consumen tres sitios y deben decir exactamente lo mismo:
+ * La consumen dos sitios y deben decir exactamente lo mismo:
  *   · la sección «Ciencia» de la app (`/science`);
- *   · los prompts de Coach AI (`src/ai/prompts.ts`), para que la IA explique
- *     las reglas REALES del motor y no una versión inventada;
  *   · la documentación (`docs/TRAINING_ENGINE.md`).
  *
  * Regla innegociable: nada de vender heurísticas como hechos. Cada afirmación
@@ -480,39 +478,11 @@ export const PHILOSOPHY: PhilosophySection[] = [
       },
     ],
   },
-  {
-    id: "ia",
-    short: "AI Coach",
-    title: "Coach AI",
-    intro:
-      "El motor determinista decide; la IA interpreta y explica. Nunca al revés.",
-    principles: [
-      {
-        id: "ia-rol",
-        title: "La IA no decide nada",
-        summary:
-          "Todos los números —cargas, repeticiones, RIR, volumen, señales de fatiga— los calculan los motores deterministas antes de hablar con el modelo. La IA recibe esos hechos ya cocinados y los interpreta.",
-        detail:
-          "No puede modificar tu programa, tus series, tus cargas ni recomendar una descarga por su cuenta: no existe ninguna operación de escritura en esa capa. Si contradice al motor o cita un número que no está en sus datos, la respuesta se descarta y ves la explicación determinista.",
-        evidence: "HEURISTIC",
-        citations: [],
-      },
-      {
-        id: "ia-limites",
-        title: "Lo que no sabe, lo dice",
-        summary:
-          "Si la app no registra tu peso corporal, tus calorías o tu sueño, la IA lo sabe y no puede inventarlos. Puede darte pautas generales; no cifras personales que nadie ha medido.",
-        evidence: "HEURISTIC",
-        citations: [],
-      },
-    ],
-  },
 ];
 
 /**
- * Traducción de cada `reasonCode` del motor a lenguaje llano. La usa la sección
- * «Ciencia» y, sobre todo, el prompt de «¿Por qué hago esto?»: así la IA
- * explica la regla REAL y no una inventada.
+ * Traducción de cada `reasonCode` del motor a lenguaje llano, para la sección
+ * «Ciencia».
  */
 export const REASON_CODE_EXPLANATIONS: Record<ProgressionReasonCode, string> = {
   NO_HISTORY:
@@ -563,84 +533,3 @@ export const REASON_CODE_EXPLANATIONS: Record<ProgressionReasonCode, string> = {
   RECOVERY_VETO:
     "Había una subida lista, pero hay dolor articular o una descarga recomendada. La salud y la recuperación mandan sobre la progresión: la subida queda en pausa, no se pierde.",
 };
-
-/**
- * Resumen ejecutable de las reglas del motor, para inyectar en el prompt de
- * Coach AI. Es texto, no lógica: la lógica vive en `progression.ts`. Si las dos
- * divergen, manda el motor — y esta constante hay que actualizarla.
- */
-export const ENGINE_RULES_SUMMARY = `
-REGLAS DEL MOTOR DE PROGRESIÓN (v2, deterministas):
-- Double progression: primero repeticiones dentro del rango, después carga.
-- "Rango cerrado" = n−1 series en el techo del rango y ninguna por debajo de (techo − 1).
-  Con 3 series: 8/8/8 y 8/8/7 SÍ cierran; 8/8/6 y 8/7/7 NO.
-- ADD_REP mantiene el peso y sube el SUELO de repeticiones —la serie más floja—,
-  con trinquete: nunca pide menos de lo ya logrado a esa carga. Si todas las series
-  iban empatadas, subir el suelo las sube todas. Los objetivos por serie nunca
-  crecen de una serie a la siguiente: a carga fija la fatiga se acumula.
-- El motor solo compara series hechas al MISMO peso de trabajo. En una sesión con
-  cargas mezcladas, las series a otro peso no entran ni en la mediana, ni en el
-  rango cerrado, ni en el trinquete.
-- INCREASE_LOAD sube UN incremento del material (dos solo si superaste el techo
-  del rango en ≥3 reps, con RIR registrado y sin pasar del 10 % de la carga).
-  El objetivo de repeticiones tras subir se calcula por equivalencia carga↔reps,
-  no se resetea al mínimo del rango.
-- Esfuerzo compatible = RIR ≥ objetivo − 1 (banda por el error de medida del RIR).
-  Llegar al fallo con objetivo ≥2 frena la subida la primera vez; a la segunda sube igual.
-- Objetivos de RIR por rol Y por variante: base compuesto pesado 2, resto de compuestos 1,
-  aislamientos 0; ±1 según la estabilidad de la variante (carga libre sin apoyo +1, guiada
-  −1), acotado a 1..2 en compuestos y 0..1 en aislamientos. Con objetivo 1 ó 0 el fallo es
-  lo prescrito y NO frena nada.
-- DECREASE_LOAD exige DOS exposiciones comparables en las que NINGUNA serie llegó
-  al mínimo del rango (o cuatro con la mediana por debajo, ignorando el RIR).
-  Nunca por una sesión mala, y nunca si la última exposición mejoró el total de
-  repeticiones respecto a la anterior al mismo peso.
-- Si la mejor serie SÍ entra en el rango y las siguientes caen, eso es SET_DROP_OFF:
-  se mantiene la carga y se nombra la caída entre series. Bajar kilos ahí sería
-  corregir la serie que funcionaba.
-- El RIR ausente no se imputa: baja la confianza y bloquea el salto doble.
-- Historial de ≥3 semanas: se suspenden las subidas hasta reconfirmar; ≥6 semanas,
-  confianza mínima. El tiempo nunca baja la carga por sí solo.
-- El motor NUNCA añade ni quita series, ni cambia el programa, ni aplica descargas.
-- El RANGO de repeticiones es del usuario. Si lleva 3 exposiciones al mismo peso sin
-  cerrarlo y el rango es mucho más ancho de lo que cuesta subir un escalón de carga,
-  el motor lo COMENTA (señal RANGE_TOO_WIDE) con el ancho útil calculado, y nada más:
-  no reescribe la prescripción. Con saltos grandes (mancuernas ligeras) el rango ancho
-  es necesario y la señal calla.
-- Con dolor articular repetido o una descarga recomendada, las SUBIDAS DE CARGA
-  quedan suspendidas (la salud y la recuperación tienen precedencia). Progresar
-  en repeticiones sigue permitido, y la carga nunca baja por este motivo.
-- CAMBIO DE EQUIPAMIENTO: si un ejercicio lleva \`equipmentChange\`, desde esa fecha
-  se hace en OTRA máquina. Sus cargas de antes no se comparan con las nuevas (ni
-  aparecen en los datos): la referencia empieza con el equipamiento nuevo, y una
-  carga menor ahí NO es pérdida de fuerza ni regresión. Mientras está
-  \`calibrating\`, el ejercicio todavía no tiene sesiones suficientes con la máquina
-  nueva para juzgarse.
-
-REGLAS DEL MOTOR DE FATIGA (deterministas):
-- Recomendar descarga exige ≥5 puntos Y ≥2 puntos de señales OBJETIVAS.
-- Las señales subjetivas (fatiga, motivación, rendimiento percibido) por sí solas
-  nunca bastan, y toda señal exige repetición.
-- El dolor articular no puntúa: escala su propio aviso y tiene precedencia.
-- Acortar sesiones repetidamente suma puntos pero NO cuenta como señal objetiva.
-- Tras un cambio de equipamiento, el ejercicio sigue contando con lo último que se
-  midió con la máquina anterior mientras sea reciente; si no hay nada comparable
-  vigente, queda FUERA del recuento ("sin datos comparables"), nunca como estable.
-  Un cambio de gimnasio no borra ni diluye las señales de fatiga que ya había.
-- La descarga sugerida recorta VOLUMEN (mitad de las series) y mantiene la carga
-  y el RIR objetivo. Una sola palanca, no dos.
-- Nada se aplica automáticamente: es una recomendación.
-- Si el usuario HACE la descarga (recorta series mientras estaba recomendada),
-  esas sesiones se marcan como descarga: no cuentan como sesiones acortadas y
-  reinician el contador de semanas acumuladas. Obedecer nunca penaliza.
-- Fatiga × nutrición (ajuste calórico, R9): en definición, si el rendimiento
-  cae en dos lecturas separadas una semana, la báscula confirma pérdida y hubo
-  una descarga terminada hace 14–42 días que no lo arregló, el motor de
-  NUTRICIÓN propone +150 kcal (HEURÍSTICA: sospecha de falta de energía, no
-  diagnóstico). Una sola subida por descarga. No es el motor de fatiga quien lo
-  decide, y no se aplica solo.
-- NO hay periodización automática. El "bloque" tiene una referencia inicial de
-  semanas, pero nada ocurre al alcanzarla: no se cierra, no cambia el programa
-  y no se genera otro. Los ejercicios, los días y las series solo cambian si
-  los cambia el usuario.
-`.trim();

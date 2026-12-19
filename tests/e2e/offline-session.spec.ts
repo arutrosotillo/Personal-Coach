@@ -348,7 +348,9 @@ test("una nota escrita sin cobertura no se pierde y se sincroniza sola", async (
 
   // 1. Se ve YA, sin esperar al servidor, y se dice honestamente que de momento
   //    solo está guardada aquí.
-  await expect(page.getByText("Sin cobertura: 2 discos son 40 kg")).toBeVisible();
+  await expect(
+    page.getByText("Sin cobertura: 2 discos son 40 kg"),
+  ).toBeVisible();
   await expect(page.getByText(/sin sincronizar/i)).toBeVisible();
   expect(await notaEnDb(1)).toBeNull();
 
@@ -416,7 +418,9 @@ test("empezar un entrenamiento sin cobertura lo dice claro, y no rompe nada", as
   await cortarRed(context);
   await empezar.click();
 
-  await expect(page.getByText(/Necesitas conexión solo para empezar/)).toBeVisible({
+  await expect(
+    page.getByText(/Necesitas conexión solo para empezar/),
+  ).toBeVisible({
     timeout: 30_000,
   });
   // Y sigue en /train, sin navegar a una sesión que no existe.
@@ -424,7 +428,10 @@ test("empezar un entrenamiento sin cobertura lo dice claro, y no rompe nada", as
 
   // Al volver la cobertura, el mismo botón funciona.
   await devolverRed(context);
-  await page.getByRole("button", { name: /^Empezar/ }).first().click();
+  await page
+    .getByRole("button", { name: /^Empezar/ })
+    .first()
+    .click();
   await expect(page).toHaveURL(/\/train\/session\//, { timeout: 60_000 });
   await descartar(page);
 });

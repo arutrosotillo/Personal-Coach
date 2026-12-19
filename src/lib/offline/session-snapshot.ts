@@ -1,5 +1,7 @@
+import type { PainArea } from "@/core/enums";
 import {
   emptyOutbox,
+  hasPendingPainSkip,
   hasPendingPlanned,
   pendingNoteVariantIds,
   pendingSetNumbers,
@@ -42,6 +44,9 @@ export type RowsMap = Record<string, RowState[]>;
  */
 export type NotesMap = Record<string, string | null>;
 
+/** Zona por la que se saltó cada `workoutExerciseId`; `null` = no se saltó. */
+export type PainSkipsMap = Record<string, PainArea | null>;
+
 /** Lo que la reconciliación necesita saber de un ejercicio del servidor. */
 export interface ServerExerciseView {
   id: string;
@@ -49,6 +54,8 @@ export interface ServerExerciseView {
   /** Nota que el servidor tiene guardada para esta variante. */
   note: string | null;
   plannedSets: number;
+  /** Ausente en el HTML que cacheó una versión anterior de la app. */
+  painSkipArea?: PainArea | null;
   repRangeMin: number;
   setLogs: Array<{
     setNumber: number;
@@ -67,6 +74,11 @@ export interface SessionSnapshot {
   rows: RowsMap;
   /** Notas escritas en este móvil, confirmadas o no. */
   notes: NotesMap;
+  /**
+   * Ejercicios saltados por molestias. Opcional: los cuadernos guardados antes
+   * de que existiera no lo llevan, y por eso no hace falta invalidarlos.
+   */
+  painSkips?: PainSkipsMap;
   /**
    * `variantId` de cada ejercicio en el momento de guardar. Sustituir un
    * ejercicio CONSERVA el id del `WorkoutExercise` pero borra sus series; sin
@@ -114,9 +126,17 @@ export function initNotes(exercises: ServerExerciseView[]): NotesMap {
   return map;
 }
 
+/** Marcas de molestias iniciales a partir de lo que dice el servidor. */
+export function initPainSkips(exercises: ServerExerciseView[]): PainSkipsMap {
+  const map: PainSkipsMap = {};
+  for (const ex of exercises) map[ex.id] = ex.painSkipArea ?? null;
+  return map;
+}
+
 export interface ReconciledState {
   rows: RowsMap;
   notes: NotesMap;
+  painSkips: PainSkipsMap;
   current: number;
   restEndsAt: number | null;
   finishedLocally: boolean;
@@ -158,10 +178,12 @@ export function reconcile(
 ): ReconciledState {
   const base = initRows(exercises);
   const serverNotes = initNotes(exercises);
+  const painSkips = initPainSkips(exercises);
   if (!snapshot || snapshot.sessionId !== sessionId) {
     return {
       rows: base,
       notes: serverNotes,
+      painSkips,
       current: 0,
       restEndsAt: null,
       finishedLocally: false,
@@ -233,9 +255,18 @@ export function reconcile(
     recovered = true;
   }
 
+  // Molestias: la misma política otra vez. Manda el servidor salvo que haya una
+  // marca (o un "deshacer") sin enviar.
+  for (const ex of exercises) {
+    if (!hasPendingPainSkip(outbox, ex.id)) continue;
+    painSkips[ex.id] = snapshot.painSkips?.[ex.id] ?? null;
+    recovered = true;
+  }
+
   return {
     rows,
     notes,
+    painSkips,
     current: clampIndex(snapshot.current, exercises.length),
     restEndsAt: snapshot.restEndsAt,
     finishedLocally: snapshot.finishedLocally,

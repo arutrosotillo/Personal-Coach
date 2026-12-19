@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { AppShell } from "@/components/layout/app-shell";
+import { LinkList } from "@/components/layout/link-list";
 import { RegisterServiceWorker } from "@/components/offline/register-sw";
 import { RecoveryCard } from "@/components/training/recovery-card";
 import { StartSessionButton } from "@/components/training/start-session-button";
@@ -30,7 +31,7 @@ export default async function TrainPage() {
   if (!profile || !overview) {
     return (
       <AppShell>
-        <h1 className="mb-4 text-2xl font-semibold">Entrenar</h1>
+        <h1 className="mb-4 text-3xl font-semibold tracking-tight">Entrenar</h1>
         <p className="text-muted-foreground">
           Aún no hay programa. Crea tu plan para empezar a entrenar.
         </p>
@@ -82,12 +83,12 @@ export default async function TrainPage() {
           abrir, aterrizas aquí. Cacheada, "Reanudar sesión" sigue existiendo
           aunque no haya cobertura. */}
       <RegisterServiceWorker />
-      <h1 className="mb-1 text-2xl font-semibold">Entrenar</h1>
+      <h1 className="text-3xl font-semibold tracking-tight">Entrenar</h1>
       {/* Sin "de 6": nada ocurre al llegar a la semana 6 —el mesociclo no
           avanza ni se cierra solo—, así que un contador con final implicaba una
           periodización que no existe. La referencia del bloque vive en
           /program, que es donde hay sitio para explicarla. */}
-      <p className="text-muted-foreground mb-4 text-sm">
+      <p className="text-muted-foreground mb-5 text-sm">
         {overview.programName} · Semana{" "}
         <span className="tnum">{overview.weekNumber}</span>
       </p>
@@ -136,21 +137,24 @@ export default async function TrainPage() {
                 objetivos de abajo ya están recalculados con lo que hiciste.
               </p>
             ) : null}
-            <p className="font-medium">{nextTemplate.name}</p>
+            <p className="text-2xl font-semibold tracking-tight">
+              {nextTemplate.name}
+            </p>
             <p className="tnum text-muted-foreground text-sm">
               {nextTemplate.exerciseCount} ejercicios
             </p>
             {preview && previewTargets ? (
-              <ul className="tnum mt-3 space-y-1 text-sm">
+              <ul className="divide-border tnum mt-3 divide-y text-sm">
                 {preview.exercises.map((e) => {
                   const t = previewTargets[e.id];
-                  const peso =
+                  const conPeso =
                     t?.suggestedWeightKg !== null &&
-                    t?.suggestedWeightKg !== undefined
-                      ? `${t.suggestedWeightKg} kg`
-                      : t?.reasonCode === "EQUIPMENT_CHANGE"
-                        ? "máquina nueva: carga a elegir"
-                        : "carga a elegir";
+                    t?.suggestedWeightKg !== undefined;
+                  const peso = conPeso
+                    ? `${t.suggestedWeightKg} kg`
+                    : t?.reasonCode === "EQUIPMENT_CHANGE"
+                      ? "máquina nueva: carga a elegir"
+                      : "carga a elegir";
                   const reps =
                     t?.setTargets && t.setTargets.length > 0
                       ? t.setTargets.join("/")
@@ -158,18 +162,28 @@ export default async function TrainPage() {
                   return (
                     <li
                       key={e.id}
-                      className="flex items-baseline justify-between gap-3"
+                      className="flex items-center justify-between gap-4 py-2.5"
                     >
-                      <span className="truncate">
-                        {e.exerciseName}
-                        <span className="text-muted-foreground">
-                          {" "}
-                          · {e.variantName}
+                      <span className="min-w-0">
+                        <span className="block truncate">{e.exerciseName}</span>
+                        <span className="text-muted-foreground block truncate text-xs">
+                          {e.variantName}
                         </span>
                       </span>
-                      <span className="text-muted-foreground shrink-0">
-                        {peso} × {reps} @ RIR{" "}
-                        {formatTargetRir(e.targetRir, e.targetRirMin)}
+                      <span className="max-w-[45%] shrink-0 text-right">
+                        <span
+                          className={
+                            conPeso
+                              ? "block font-medium"
+                              : "text-muted-foreground block text-xs"
+                          }
+                        >
+                          {peso}
+                        </span>
+                        <span className="text-muted-foreground block text-xs">
+                          {reps} · RIR{" "}
+                          {formatTargetRir(e.targetRir, e.targetRirMin)}
+                        </span>
                       </span>
                     </li>
                   );
@@ -195,6 +209,7 @@ export default async function TrainPage() {
       {analysis.context.sessions.length > 0 ? (
         <RecoveryCard
           fatigue={analysis.fatigue}
+          painAreas={analysis.context.painAreas}
           nutritionHint={nutritionHint}
         />
       ) : null}
@@ -202,11 +217,11 @@ export default async function TrainPage() {
       <h2 className="text-muted-foreground mb-2 text-sm font-medium">
         Sesiones de la semana
       </h2>
-      <ul className="space-y-2">
+      <ul className="bg-card divide-border divide-y rounded-2xl">
         {overview.templates.map((t) => (
           <li
             key={t.id}
-            className="border-border bg-card flex items-center justify-between gap-3 rounded-lg border px-4 py-3"
+            className="flex items-center justify-between gap-3 px-4 py-3"
           >
             <div>
               <p className="font-medium">
@@ -244,33 +259,14 @@ export default async function TrainPage() {
         ))}
       </ul>
 
-      <div className="mt-6 flex gap-2">
-        <Button
-          nativeButton={false}
-          render={<Link href="/train/history" />}
-          variant="secondary"
-          className="min-h-11 flex-1"
-        >
-          Historial
-        </Button>
-        <Button
-          nativeButton={false}
-          render={<Link href="/train/exercises" />}
-          variant="secondary"
-          className="min-h-11 flex-1"
-        >
-          Biblioteca
-        </Button>
-      </div>
-      <div className="mt-2">
-        <Button
-          nativeButton={false}
-          render={<Link href="/program" />}
-          variant="secondary"
-          className="min-h-11 w-full"
-        >
-          Ver / editar programa
-        </Button>
+      <div className="mt-6">
+        <LinkList
+          items={[
+            { href: "/train/history", label: "Historial" },
+            { href: "/program", label: "Mi programa" },
+            { href: "/train/exercises", label: "Ejercicios" },
+          ]}
+        />
       </div>
     </AppShell>
   );

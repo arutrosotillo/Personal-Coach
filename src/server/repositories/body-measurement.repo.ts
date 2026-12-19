@@ -1,4 +1,5 @@
-import type { BodyFatReliability, WaistProtocol } from "@/core/enums";
+import { BodyFatReliability, type WaistProtocol } from "@/core/enums";
+import type { ScaleDayReading } from "@/core/body/withings";
 import { prisma } from "@/server/db";
 
 /**
@@ -72,11 +73,8 @@ interface Row {
  * como ausente en vez de propagarse como texto arbitrario.
  */
 function toRecord(row: Row): BodyMeasurementRecord {
-  const reliability =
-    row.bodyFatReliability === "MEASURED" ||
-    row.bodyFatReliability === "ESTIMATED"
-      ? row.bodyFatReliability
-      : null;
+  const parsed = BodyFatReliability.safeParse(row.bodyFatReliability);
+  const reliability = parsed.success ? parsed.data : null;
   return {
     id: row.id,
     localDate: row.localDate,
@@ -205,6 +203,51 @@ export async function upsertWeight(
     select: SELECT,
   });
   return toRecord(row);
+}
+
+/**
+ * Escribe lecturas de la báscula conectada RELLENANDO HUECOS: si ese día ya
+ * tiene peso (o % graso), se queda el que hay. Una corrección a mano manda
+ * siempre, y volver a traer lo mismo no cambia nada.
+ *
+ * El "solo si está vacío" va en el `where` y no en una lectura previa, para que
+ * un peso tecleado a la vez no se pueda pisar. Devuelve los días con algo nuevo.
+ */
+export async function fillMeasurementsFromScale(
+  profileId: string,
+  readings: readonly ScaleDayReading[],
+): Promise<string[]> {
+  const changed: string[] = [];
+  for (const r of readings) {
+    const { localDate } = r;
+    const written = await prisma.$transaction(async (tx) => {
+      await tx.bodyMeasurement.createMany({
+        data: [{ profileId, localDate }],
+        skipDuplicates: true,
+      });
+      let n = 0;
+      if (r.weightKg !== null) {
+        const { count } = await tx.bodyMeasurement.updateMany({
+          where: { profileId, localDate, weightKg: null },
+          data: { weightKg: r.weightKg },
+        });
+        n += count;
+      }
+      if (r.bodyFatPct !== null) {
+        const { count } = await tx.bodyMeasurement.updateMany({
+          where: { profileId, localDate, bodyFatPct: null },
+          data: {
+            bodyFatPct: r.bodyFatPct,
+            bodyFatReliability: "SMART_SCALE" satisfies BodyFatReliability,
+          },
+        });
+        n += count;
+      }
+      return n;
+    });
+    if (written > 0) changed.push(localDate);
+  }
+  return changed;
 }
 
 /**

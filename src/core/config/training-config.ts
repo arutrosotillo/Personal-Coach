@@ -338,6 +338,18 @@ export const RECENCY = {
 } as const;
 
 /**
+ * Ejercicios saltados por molestias. HEURÍSTICA, no ciencia: una vez es un mal
+ * día; que la misma zona se repita en varias sesiones ya es un patrón y
+ * merece una sugerencia de cambiar el ejercicio.
+ */
+export const PAIN_SKIP = {
+  /** Cuánto hacia atrás se miran las molestias, en días. */
+  WINDOW_DAYS: 28,
+  /** Sesiones con la misma zona para dejar de tratarlo como un día suelto. */
+  REPEATED_SESSIONS: 2,
+} as const;
+
+/**
  * Motor de fatiga y deload reactivo (Fase 3.3, `src/core/training/fatigue.ts`).
  *
  * Principio: el deload se RECOMIENDA, nunca se aplica. Y una sola señal

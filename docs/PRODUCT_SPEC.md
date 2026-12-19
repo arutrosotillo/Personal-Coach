@@ -21,7 +21,7 @@ Tono y filosofía: `COACH_PHILOSOPHY.md` (documento normativo para todo texto de
 
 La app compite con una libreta. **Registrar una serie debe costar <3 segundos, con una mano, desde el móvil.** Todo lo demás se subordina a ese momento (F2).
 
-## Pantallas (13)
+## Pantallas (12)
 
 | #   | Pantalla                    | Fase                            | Resumen                                                                                         |
 | --- | --------------------------- | ------------------------------- | ----------------------------------------------------------------------------------------------- |
@@ -37,11 +37,10 @@ La app compite con una libreta. **Registrar una serie debe costar <3 segundos, c
 | 10  | Progreso corporal           | F4–F5                           | Peso+EMA, cintura, fotos con guía y comparador                                                  |
 | 11  | Recomendaciones             | F5                              | Tarjetas con acción, porqué, evidencia, aceptar/editar/rechazar                                 |
 | 12  | Configuración y exportación | **F1** (base) / F7 (export)     | Perfil, objetivo, datos                                                                         |
-| 13  | Chat del coach              | F6                              | Coach AI (ver AI_COACH.md)                                                                      |
 
 ## Navegación
 
-Bottom nav de 4 destinos: **Hoy · Entrenar · Progreso · Ajustes**. Nutrición se abre desde la tarjeta del Dashboard; Recomendaciones desde la campana con badge. Onboarding es pantalla completa sin nav.
+Bottom nav de 3 destinos: **Hoy · Entrenar · Ajustes**. «Hoy» es la única portada: avisos, etapa, check-in, tendencia de peso y fuerza. Progreso es el detalle al que llevan sus tarjetas. Onboarding es pantalla completa sin nav.
 
 ## Flujos clave
 

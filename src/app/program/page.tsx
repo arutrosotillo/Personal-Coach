@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { AppShell } from "@/components/layout/app-shell";
+import { PageHeader } from "@/components/layout/page-header";
 import { ProgramEditor } from "@/components/training/program-editor";
 import { GymChangesCard } from "@/components/training/gym-changes-card";
 import { ProgramRationaleCard } from "@/components/training/program-rationale-card";
@@ -80,22 +81,16 @@ export default async function ProgramPage() {
 
   return (
     <AppShell>
-      <h1 className="mb-1 text-2xl font-semibold">{program.name}</h1>
       {/* `Mesocycle` es un contenedor, no una periodización: `weeksPlanned` es
           una referencia y en la semana 6 no pasa nada. El bloque no se cierra
-          solo: termina cuando cambias de programa, y los ejercicios y series
-          solo los cambias tú. */}
-      <p className="text-muted-foreground mb-4 text-sm">
-        <span className="tnum">{program.daysPerWeek}</span> días/semana · Bloque
-        de entrenamiento · referencia inicial{" "}
-        <span className="tnum">{mesocycle.weeksPlanned}</span> semanas
-      </p>
-      <p className="text-muted-foreground mb-4 text-xs">
-        Esa referencia es orientativa: el bloque no se cierra solo al llegar a
-        las <span className="tnum">{mesocycle.weeksPlanned}</span> semanas. Las
-        cargas y repeticiones se ajustan sesión a sesión; los ejercicios, los
-        días y las series solo cambian si los cambias tú.
-      </p>
+          solo: termina cuando cambias de programa. */}
+      <PageHeader
+        title={program.name}
+        subtitle={
+          <span className="tnum">{program.daysPerWeek} días/semana</span>
+        }
+        back={{ href: "/train", label: "Entrenar" }}
+      />
 
       {weeklyVolume ? (
         <div className="mb-4">

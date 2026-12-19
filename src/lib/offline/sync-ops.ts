@@ -1,3 +1,4 @@
+import type { PainArea } from "@/core/enums";
 import { SYNC } from "@/lib/offline/sync-config";
 
 /**
@@ -37,6 +38,11 @@ export function noteOpKey(exerciseVariantId: string): string {
   return `NOTE:${exerciseVariantId}`;
 }
 
+/** Marca de "saltado por molestias" de un ejercicio de esta sesión. */
+export function painOpKey(workoutExerciseId: string): string {
+  return `PAIN:${workoutExerciseId}`;
+}
+
 /** Cierre de la sesión. Uno como mucho, por eso la clave es constante. */
 export const FINISH_OP_KEY = "FINISH";
 
@@ -59,6 +65,12 @@ export interface SaveNoteOpPayload {
   text: string;
 }
 
+export interface PainSkipOpPayload {
+  workoutExerciseId: string;
+  /** `null` = deshacer la marca. */
+  area: PainArea | null;
+}
+
 export interface FinishOpPayload {
   /**
    * Token de idempotencia generado UNA vez al pulsar "Guardar y finalizar" y
@@ -78,6 +90,7 @@ export type OpBody =
   | { kind: "LOG_SET"; payload: LogSetOpPayload }
   | { kind: "SET_PLANNED_SETS"; payload: PlannedSetsOpPayload }
   | { kind: "SAVE_EXERCISE_NOTE"; payload: SaveNoteOpPayload }
+  | { kind: "SET_PAIN_SKIP"; payload: PainSkipOpPayload }
   | { kind: "FINISH_SESSION"; payload: FinishOpPayload };
 
 export type PendingOp = OpBody & {
@@ -228,6 +241,13 @@ export function hasPendingPlanned(
   workoutExerciseId: string,
 ): boolean {
   return outbox.ops.some((op) => op.key === plannedOpKey(workoutExerciseId));
+}
+
+export function hasPendingPainSkip(
+  outbox: Outbox,
+  workoutExerciseId: string,
+): boolean {
+  return outbox.ops.some((op) => op.key === painOpKey(workoutExerciseId));
 }
 
 /**

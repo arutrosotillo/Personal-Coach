@@ -15,7 +15,10 @@ import { toast } from "sonner";
 import { EQUIPMENT_CHANGE } from "@/core/config/training-config";
 import { formatLocalDate } from "@/core/dates";
 import { EXERCISE_NOTE_MAX_LENGTH } from "@/core/schemas/exercise-note";
+import type { PainArea } from "@/core/enums";
+import { PAIN_AREA_TEXT } from "@/core/training/pain-skip";
 import { formatTargetRir } from "@/core/training/rir-target";
+import { PainAreaSheet } from "@/components/training/pain-area-sheet";
 import { RestTimer } from "@/components/training/rest-timer";
 import { SyncStatus } from "@/components/training/sync-status";
 import { useSessionSync } from "@/components/training/use-session-sync";
@@ -28,10 +31,12 @@ import {
 } from "@/components/ui/drawer";
 import {
   initNotes,
+  initPainSkips,
   initRows,
   reconcile,
   variantMap,
   type NotesMap,
+  type PainSkipsMap,
   type ReconciledState,
   type RowState,
   type RowsMap,
@@ -48,7 +53,6 @@ import {
 import type { ClientExecutionSession } from "@/server/repositories/workout.repo";
 import type { ExerciseHistorySummary } from "@/server/services/progression.service";
 import type { ProgressionSuggestion } from "@/core/training/progression";
-import { CoachPanel } from "@/components/coach/coach-panel";
 import { ExerciseNoteEditor } from "@/components/training/exercise-note-editor";
 import { parseDecimalInput, sanitizeDecimalInput } from "@/lib/decimal-input";
 import { cn } from "@/lib/utils";
@@ -66,13 +70,10 @@ export function SessionRunner({
   session,
   substitution,
   suggestions,
-  coachEnabled,
 }: {
   session: ClientExecutionSession;
   substitution: SubstitutionExercise[];
   suggestions: Record<string, ProgressionSuggestion>;
-  /** Si no hay OPENAI_API_KEY, los botones de IA no se pintan. */
-  coachEnabled: boolean;
 }) {
   const router = useRouter();
   const exercises = session.exercises;
@@ -82,11 +83,15 @@ export function SessionRunner({
   // error de hidratación. Lo guardado se aplica en un efecto, justo después.
   const [rows, setRows] = useState<RowsMap>(() => initRows(exercises));
   const [notes, setNotes] = useState<NotesMap>(() => initNotes(exercises));
+  const [painSkips, setPainSkips] = useState<PainSkipsMap>(() =>
+    initPainSkips(exercises),
+  );
   const [current, setCurrent] = useState(0);
   const [restEndsAt, setRestEndsAt] = useState<number | null>(null);
   const [restored, setRestored] = useState<ReconciledState | null>(null);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [subOpen, setSubOpen] = useState(false);
+  const [painOpen, setPainOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [howToOpen, setHowToOpen] = useState(false);
   const [pending, startTransition] = useTransition();
@@ -111,6 +116,7 @@ export function SessionRunner({
     setRestored(state);
     setRows(state.rows);
     setNotes(state.notes);
+    setPainSkips(state.painSkips);
     setCurrent(state.current);
     // Un descanso que venció mientras la app estaba cerrada ya no es un
     // descanso: restaurarlo dejaba pegado abajo un "¡Descanso!" que no contaba
@@ -132,6 +138,7 @@ export function SessionRunner({
     restored,
     rows,
     notes,
+    painSkips,
     variantByExercise: variants,
     current,
     restEndsAt,
@@ -150,6 +157,7 @@ export function SessionRunner({
   const ex = exercises[current];
   const exRows = rows[ex.id] ?? [];
   const suggestion = suggestions[ex.id];
+  const painArea = painSkips[ex.id] ?? null;
 
   /**
    * Guardar la nota es LOCAL-FIRST, exactamente como una serie: se pinta y se
@@ -175,14 +183,31 @@ export function SessionRunner({
   /** Variantes cuya nota todavía no ha confirmado el servidor. */
   const notePending = sync.pendingNotes;
 
+  const doneIn = (id: string) => rows[id]?.filter((r) => r.done).length ?? 0;
+  // Un ejercicio saltado por molestias no deja series pendientes: cuenta solo
+  // lo que se llegó a hacer.
   const totalPlanned = exercises.reduce(
-    (a, e) => a + (rows[e.id]?.length ?? 0),
+    (a, e) => a + (painSkips[e.id] ? doneIn(e.id) : (rows[e.id]?.length ?? 0)),
     0,
   );
-  const totalDone = exercises.reduce(
-    (a, e) => a + (rows[e.id]?.filter((r) => r.done).length ?? 0),
-    0,
-  );
+  const totalDone = exercises.reduce((a, e) => a + doneIn(e.id), 0);
+
+  /**
+   * Local-first, como una serie: sin cobertura se marca igual. Las series ya
+   * hechas se conservan. Al marcar se pasa al siguiente, que es lo que ibas a
+   * hacer de todas formas.
+   */
+  function setPainSkip(area: PainArea | null) {
+    setPainOpen(false);
+    setPainSkips((prev) => ({ ...prev, [ex.id]: area }));
+    sync.queuePainSkip({ workoutExerciseId: ex.id, area });
+    if (area === null) return;
+    setRestEndsAt(null);
+    toast.success(
+      `${ex.exerciseName}: saltado por molestias en ${PAIN_AREA_TEXT[area].inSentence}`,
+    );
+    if (current < exercises.length - 1) setCurrent(current + 1);
+  }
 
   function updateRow(exId: string, idx: number, patch: Partial<RowState>) {
     setRows((prev) => {
@@ -406,7 +431,7 @@ export function SessionRunner({
                 "h-1 flex-1 rounded-full",
                 i === current
                   ? "bg-primary"
-                  : rows[e.id]?.every((r) => r.done)
+                  : painSkips[e.id] || rows[e.id]?.every((r) => r.done)
                     ? "bg-primary/40"
                     : "bg-muted",
               )}
@@ -418,46 +443,38 @@ export function SessionRunner({
       {/* Ejercicio actual */}
       <div className="flex-1">
         <div className="mb-3">
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <h1 className="text-xl font-semibold">{ex.exerciseName}</h1>
-              <p className="text-muted-foreground text-sm">
-                {ex.variantName} · {ex.repRangeMin}–{ex.repRangeMax} reps ·
-                objetivo {formatTargetRir(ex.targetRir, ex.targetRirMin)} RIR
-              </p>
-              <div className="mt-1 flex gap-4">
-                {/* El catálogo ya explicaba cómo se hace cada ejercicio, pero
+          <h1 className="text-2xl font-semibold tracking-tight">
+            {ex.exerciseName}
+          </h1>
+          <p className="text-muted-foreground text-sm">
+            {ex.variantName} · {ex.repRangeMin}–{ex.repRangeMax} reps · objetivo{" "}
+            {formatTargetRir(ex.targetRir, ex.targetRirMin)} RIR
+          </p>
+          <div className="mt-1 flex gap-4">
+            {/* El catálogo ya explicaba cómo se hace cada ejercicio, pero
                     solo en el banco de ejercicios: para leerlo había que salir
                     del entrenamiento. Quien más lo necesita es justo quien
                     tiene la máquina delante y no la ha tocado nunca. */}
-                {ex.instructions ? (
-                  <button
-                    type="button"
-                    onClick={() => setHowToOpen(true)}
-                    className="text-muted-foreground min-h-9 text-xs underline underline-offset-2"
-                  >
-                    ¿Cómo se hace?
-                  </button>
-                ) : null}
-                <button
-                  type="button"
-                  onClick={() => setHistoryOpen(true)}
-                  className="text-muted-foreground min-h-9 text-xs underline underline-offset-2"
-                >
-                  Ver historial
-                </button>
-              </div>
-            </div>
-            {suggestion ? (
-              <SuggestionBadge
-                suggestion={suggestion}
-                onApply={applySuggestion}
-              />
+            {ex.instructions ? (
+              <button
+                type="button"
+                onClick={() => setHowToOpen(true)}
+                className="text-muted-foreground min-h-9 text-xs underline underline-offset-2"
+              >
+                ¿Cómo se hace?
+              </button>
             ) : null}
+            <button
+              type="button"
+              onClick={() => setHistoryOpen(true)}
+              className="text-muted-foreground min-h-9 text-xs underline underline-offset-2"
+            >
+              Ver historial
+            </button>
           </div>
           {ex.lastTime ? (
             <p className="tnum text-muted-foreground mt-1 text-xs">
-              Última vez ({ex.lastTime.localDate}):{" "}
+              Última vez ({formatLocalDate(ex.lastTime.localDate)}):{" "}
               {ex.lastTime.sets
                 .map(
                   (s) =>
@@ -465,13 +482,27 @@ export function SessionRunner({
                 )
                 .join(" · ")}
             </p>
-          ) : ex.equipmentChange ? null : (
+          ) : ex.equipmentChange || ex.lastPainSkip ? null : (
             <p className="text-muted-foreground mt-1 text-xs">
               Primera vez con este ejercicio: introduce la carga que uses.
             </p>
           )}
           {ex.equipmentChange ? (
             <EquipmentChangeNote change={ex.equipmentChange} />
+          ) : null}
+          {ex.lastPainSkip && painArea === null ? (
+            <p className="mt-1 text-xs text-amber-300">
+              La última vez ({formatLocalDate(ex.lastPainSkip.localDate)}) lo
+              saltaste por molestias en{" "}
+              {PAIN_AREA_TEXT[ex.lastPainSkip.area].inSentence}. Prueba ligero
+              y, si molesta, déjalo.
+            </p>
+          ) : null}
+          {suggestion && painArea === null ? (
+            <SuggestionBadge
+              suggestion={suggestion}
+              onApply={applySuggestion}
+            />
           ) : null}
           {/* Tu nota de ESTA variante, donde de verdad se lee: justo antes de
               la serie. Se edita aquí mismo sin salir de la sesión, y se guarda
@@ -491,7 +522,30 @@ export function SessionRunner({
           />
         </div>
 
-        <ul className="space-y-2">
+        {painArea !== null ? (
+          <div className="bg-card rounded-2xl p-4">
+            <p className="font-medium">
+              Saltado por molestias · {PAIN_AREA_TEXT[painArea].label}
+            </p>
+            <p className="text-muted-foreground mt-1 text-sm">
+              {doneIn(ex.id) > 0
+                ? `${doneIn(ex.id) === 1 ? "La serie que hiciste se queda" : `Las ${doneIn(ex.id)} series que hiciste se quedan`} guardada${doneIn(ex.id) === 1 ? "" : "s"}. `
+                : ""}
+              No cuenta como sesión a medias y la próxima vez no te subiré la
+              carga.
+            </p>
+            <Button
+              type="button"
+              variant="secondary"
+              className="mt-3 min-h-11"
+              onClick={() => setPainSkip(null)}
+            >
+              Deshacer
+            </Button>
+          </div>
+        ) : null}
+
+        <ul className={cn("space-y-2", painArea !== null && "hidden")}>
           {exRows.map((row, idx) => (
             <SetRow
               key={idx}
@@ -508,10 +562,15 @@ export function SessionRunner({
           ))}
         </ul>
 
-        <div className="mt-3 flex flex-wrap gap-2">
+        <div
+          className={cn(
+            "text-muted-foreground mt-3 grid grid-cols-2 gap-2",
+            painArea !== null && "hidden",
+          )}
+        >
           <Button
             type="button"
-            variant="secondary"
+            variant="ghost"
             size="sm"
             className="min-h-11"
             onClick={addSet}
@@ -521,7 +580,7 @@ export function SessionRunner({
           {exRows.length > 1 ? (
             <Button
               type="button"
-              variant="secondary"
+              variant="ghost"
               size="sm"
               className="min-h-11"
               onClick={removeSet}
@@ -531,7 +590,7 @@ export function SessionRunner({
           ) : null}
           <Button
             type="button"
-            variant="secondary"
+            variant="ghost"
             size="sm"
             className="min-h-11"
             // Borra las series ya registradas del ejercicio y necesita el
@@ -542,6 +601,15 @@ export function SessionRunner({
             {sync.reachable
               ? "Sustituir ejercicio"
               : "Sustituir (sin conexión)"}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="min-h-11"
+            onClick={() => setPainOpen(true)}
+          >
+            Saltar por molestias
           </Button>
         </div>
       </div>
@@ -601,6 +669,13 @@ export function SessionRunner({
         onPick={substitute}
       />
 
+      <PainAreaSheet
+        open={painOpen}
+        onOpenChange={setPainOpen}
+        exerciseName={ex.exerciseName}
+        onPick={setPainSkip}
+      />
+
       <HowToSheet
         open={howToOpen}
         onOpenChange={setHowToOpen}
@@ -613,13 +688,12 @@ export function SessionRunner({
         onOpenChange={setHistoryOpen}
         variantId={ex.variantId}
         exerciseName={ex.exerciseName}
-        coachEnabled={coachEnabled}
       />
     </div>
   );
 }
 
-/** Badge discreto con la sugerencia de progresión. Un tap despliega el "por
+/** Línea discreta con la sugerencia de progresión. Un tap despliega el "por
  * qué"; "aplicar" rellena las series pendientes (no persiste, no toca el
  * programa) y las señales informativas se muestran bajo la explicación. */
 function SuggestionBadge({
@@ -659,55 +733,57 @@ function SuggestionBadge({
             : // "Mantén" a secas se lee como "repite lo mismo", y casi todos
               // los HOLD piden reps concretas (a menudo una más). Con cargas
               // mezcladas las reps son una referencia, no un objetivo.
-              // Espacios duros: en un móvil estrecho la píldora parte en dos
-              // líneas, y que corte por "Mismo peso ·" / "8 reps" se lee;
-              // "Mismo" / "peso · 8" no.
               canApply && suggestion.suggestedReps != null
               ? `Mismo peso · ${suggestion.suggestedReps} reps`
               : "Mantén";
 
   return (
-    <div className="flex max-w-[45%] shrink-0 flex-col items-end gap-1">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        className={cn(
-          "min-h-9 rounded-full border px-3 py-2 text-xs",
-          canApply
-            ? "border-primary/40 text-foreground"
-            : "border-border text-muted-foreground",
-        )}
-        aria-expanded={open}
-        aria-controls={explanationId}
-        aria-label={`${label}. Ver por qué`}
-      >
-        {label}{" "}
-        <span aria-hidden className="whitespace-nowrap">
-          · por qué
-        </span>
-      </button>
-      {canApply ? (
-        <Button
+    <div className="bg-card mt-3 rounded-2xl p-2 pl-4">
+      <div className="flex items-center justify-between gap-3">
+        <button
           type="button"
-          size="sm"
-          variant="secondary"
-          className="min-h-11"
-          aria-label={`Rellenar las series pendientes con ${suggestion.suggestedWeightKg} kg (no guarda el cambio)`}
-          onClick={onApply}
+          onClick={() => setOpen((v) => !v)}
+          className="min-h-11 flex-1 text-left"
+          aria-expanded={open}
+          aria-controls={explanationId}
+          aria-label={`${label}. Ver por qué`}
         >
-          Aplicar
-        </Button>
-      ) : null}
+          <span
+            className={cn(
+              "font-medium",
+              !canApply && "text-muted-foreground font-normal",
+            )}
+          >
+            {label}
+          </span>{" "}
+          <span
+            aria-hidden
+            className="text-muted-foreground text-xs whitespace-nowrap underline underline-offset-4"
+          >
+            por qué
+          </span>
+        </button>
+        {canApply ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            className="min-h-11 px-4"
+            aria-label={`Rellenar las series pendientes con ${suggestion.suggestedWeightKg} kg (no guarda el cambio)`}
+            onClick={onApply}
+          >
+            Aplicar
+          </Button>
+        ) : null}
+      </div>
       {open ? (
         <div
           id={explanationId}
-          className="text-muted-foreground max-w-full text-right text-xs"
+          className="text-muted-foreground space-y-1 pt-1 pr-2 pb-2 text-xs"
         >
           <p>{suggestion.explanation}</p>
           {suggestion.signals.map((signal) => (
-            <p key={signal.code} className="mt-1 italic">
-              {signal.message}
-            </p>
+            <p key={signal.code}>{signal.message}</p>
           ))}
         </div>
       ) : null}
@@ -761,13 +837,11 @@ function ExerciseHistorySheet({
   onOpenChange,
   variantId,
   exerciseName,
-  coachEnabled,
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
   variantId: string;
   exerciseName: string;
-  coachEnabled: boolean;
 }) {
   // Solo se hace setState dentro del callback asíncrono (no de forma síncrona
   // en el efecto). `loading` se deriva comparando la variante ya cargada.
@@ -805,7 +879,7 @@ function ExerciseHistorySheet({
         </DrawerHeader>
         {/* `overflow-y-auto`: el popup tiene tope de altura y el contenedor
             interno es `overflow-hidden`, así que sin esto una respuesta larga
-            del coach se recortaba sin posibilidad de hacer scroll. */}
+            se recortaba sin posibilidad de hacer scroll. */}
         <div className="space-y-3 overflow-y-auto px-4 pb-8 text-sm">
           {loading ? (
             <p className="text-muted-foreground">Cargando…</p>
@@ -881,22 +955,6 @@ function ExerciseHistorySheet({
                   </span>
                 </Row>
               ) : null}
-            </div>
-          ) : null}
-
-          {/* Coach AI, bajo demanda: una consulta por tap, nunca automática.
-              Sin clave configurada no se pinta nada: dos botones que solo
-              devuelven "no configurado" en mitad del entrenamiento son ruido. */}
-          {coachEnabled ? (
-            <div className="border-border space-y-3 border-t pt-3">
-              <CoachPanel
-                request={{ task: "EXERCISE", variantId }}
-                label="Analizar con AI Coach"
-              />
-              <CoachPanel
-                request={{ task: "EXPLAIN", variantId }}
-                label="¿Por qué hago esto?"
-              />
             </div>
           ) : null}
         </div>
@@ -992,16 +1050,12 @@ function SetRow({
   return (
     <li
       className={cn(
-        "rounded-lg border p-3",
-        row.done
-          ? "border-primary/30 bg-primary/5 opacity-70"
-          : "border-border bg-card",
+        "rounded-2xl p-4",
+        row.done ? "bg-primary/5 opacity-70" : "bg-card",
       )}
     >
-      <div className="mb-1 flex items-center gap-2">
-        <span className="text-muted-foreground w-6 shrink-0 text-sm">
-          {index + 1}
-        </span>
+      <div className="mb-2 flex min-h-9 items-center gap-2">
+        <span className="text-sm font-medium">Serie {index + 1}</span>
         {ghost ? (
           <span className="tnum text-muted-foreground text-xs">
             últ {ghost}
@@ -1012,14 +1066,13 @@ function SetRow({
             type="button"
             onClick={onRepeat}
             aria-label={`Repetir la serie anterior: ${repeatable}`}
-            className="border-border text-muted-foreground tnum ml-auto min-h-9 rounded-full border px-3 py-1.5 text-xs"
+            className="text-muted-foreground tnum ml-auto min-h-9 text-xs underline underline-offset-4"
           >
             repetir {repeatable}
           </button>
         ) : null}
       </div>
-      <div className="flex items-center gap-2">
-        <span className="w-6 shrink-0" />
+      <div className="grid grid-cols-2 gap-3">
         <Stepper
           label="Peso (kg)"
           value={row.weight}
@@ -1042,10 +1095,10 @@ function SetRow({
           }
         />
       </div>
-      <div className="mt-2 flex flex-wrap items-center gap-2">
-        <span className="text-muted-foreground w-6 shrink-0 text-xs">RIR</span>
+      <div className="mt-3 flex items-center gap-2">
+        <span className="text-muted-foreground shrink-0 text-xs">RIR</span>
         <div
-          className="flex flex-wrap gap-1"
+          className="grid flex-1 grid-cols-6 gap-1"
           role="group"
           aria-label={`RIR de la serie ${index + 1} (objetivo ${targetRirLabel})`}
         >
@@ -1057,10 +1110,10 @@ function SetRow({
               aria-label={`RIR ${r === 4 ? "4 o más" : r}`}
               onClick={() => onChange({ rir: r, rirAnswered: true })}
               className={cn(
-                "tnum min-h-11 min-w-11 rounded-md border text-sm",
+                "tnum min-h-11 rounded-lg text-sm",
                 row.rirAnswered && row.rir === r
-                  ? "border-primary bg-primary/15 text-foreground"
-                  : "border-border text-muted-foreground",
+                  ? "bg-primary text-primary-foreground font-medium"
+                  : "bg-muted text-muted-foreground",
               )}
             >
               {r === 4 ? "4+" : r}
@@ -1072,25 +1125,24 @@ function SetRow({
             aria-label="RIR: no lo sé"
             onClick={() => onChange({ rir: null, rirAnswered: true })}
             className={cn(
-              "min-h-11 rounded-md border px-2 text-xs",
+              "min-h-11 rounded-lg text-[11px] leading-tight",
               row.rirAnswered && row.rir === null
-                ? "border-primary bg-primary/15 text-foreground"
-                : "border-border text-muted-foreground",
+                ? "bg-primary text-primary-foreground font-medium"
+                : "bg-muted text-muted-foreground",
             )}
           >
-            No lo sé
+            No sé
           </button>
         </div>
-        <Button
-          type="button"
-          size="sm"
-          className="ml-auto min-h-11"
-          variant={row.done ? "secondary" : "default"}
-          onClick={onComplete}
-        >
-          {row.done ? "✓ Hecha" : "Completar"}
-        </Button>
       </div>
+      <Button
+        type="button"
+        className="mt-3 min-h-11 w-full"
+        variant={row.done ? "secondary" : "default"}
+        onClick={onComplete}
+      >
+        {row.done ? "✓ Hecha" : "Completar"}
+      </Button>
     </li>
   );
 }
@@ -1111,13 +1163,13 @@ function Stepper({
   decimal?: boolean;
 }) {
   return (
-    <div className="flex-1">
+    <div className="min-w-0">
       <span className="sr-only">{label}</span>
-      <div className="flex items-center gap-1">
+      <div className="bg-muted flex items-center rounded-xl">
         <button
           type="button"
           aria-label={`Bajar ${label}`}
-          className="border-border bg-card min-h-11 min-w-11 rounded-md border text-lg"
+          className="text-muted-foreground min-h-12 min-w-11 text-xl"
           onClick={onDec}
         >
           −
@@ -1135,12 +1187,12 @@ function Stepper({
             )
           }
           aria-label={label}
-          className="border-border bg-card tnum h-11 w-full min-w-0 rounded-md border text-center text-lg"
+          className="tnum h-12 w-full min-w-0 bg-transparent text-center text-lg font-semibold"
         />
         <button
           type="button"
           aria-label={`Subir ${label}`}
-          className="border-border bg-card min-h-11 min-w-11 rounded-md border text-lg"
+          className="text-muted-foreground min-h-12 min-w-11 text-xl"
           onClick={onInc}
         >
           +
@@ -1250,10 +1302,10 @@ function Scale({
             aria-pressed={value === n}
             onClick={() => onChange(n)}
             className={cn(
-              "tnum min-h-11 flex-1 rounded-md border text-sm",
+              "tnum min-h-11 flex-1 rounded-lg text-sm",
               value === n
-                ? "border-primary bg-primary/15 text-foreground"
-                : "border-border text-muted-foreground",
+                ? "bg-primary text-primary-foreground font-medium"
+                : "bg-muted text-muted-foreground",
             )}
           >
             {n}

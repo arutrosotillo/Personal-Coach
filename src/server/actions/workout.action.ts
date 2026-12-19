@@ -3,7 +3,12 @@
 import { revalidatePath } from "next/cache";
 
 import { DEFAULT_TIMEZONE, addDays, toLocalDate } from "@/core/dates";
-import { syncBatchSchema, type SyncBatchInput } from "@/core/schemas/workout";
+import {
+  setPainSkipSchema,
+  syncBatchSchema,
+  type SetPainSkipData,
+  type SyncBatchInput,
+} from "@/core/schemas/workout";
 import { requireProfileId } from "@/server/auth/current-user";
 import {
   getExerciseHistorySummary,
@@ -16,6 +21,7 @@ import {
   EmptyTemplateError,
   SessionAlreadyCompletedError,
   SessionNotInProgressError,
+  setPainSkip,
   startOrResumeSession,
   substituteExercise,
   type SyncOutcome,
@@ -99,6 +105,32 @@ export async function substituteExerciseAction(
     console.error("substituteExerciseAction", error);
     return { ok: false, error: "No se pudo sustituir el ejercicio." };
   }
+}
+
+/**
+ * Marca (o desmarca) un ejercicio como saltado por molestias en una sesión ya
+ * terminada, desde el historial. Durante el entrenamiento esto mismo viaja en
+ * la cola local-first; aquí la sesión ya está en el servidor.
+ */
+export async function setPainSkipAction(
+  input: SetPainSkipData,
+): Promise<ActionResult> {
+  const parsed = setPainSkipSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "Datos inválidos" };
+  try {
+    const profileId = await requireProfileId();
+    await setPainSkip(
+      profileId,
+      parsed.data.workoutExerciseId,
+      parsed.data.area,
+    );
+  } catch (error) {
+    console.error("setPainSkipAction", error);
+    return { ok: false, error: "No se pudo guardar." };
+  }
+  revalidatePath("/");
+  revalidatePath("/train", "layout");
+  return { ok: true };
 }
 
 /**

@@ -55,7 +55,9 @@ async function onboard(page: Page) {
   await page
     .getByRole("button", { name: /Confirmar y crear mi plan/i })
     .click();
-  await expect(page.getByRole("heading", { name: "Hoy" })).toBeVisible({
+  await expect(
+    page.getByRole("heading", { name: "Hoy", exact: true }),
+  ).toBeVisible({
     timeout: 15_000,
   });
 }
@@ -178,6 +180,7 @@ test("ejecutar una sesión: registrar, reanudar tras recarga y finalizar", async
   // Y el feedback llegó de verdad a la sesión: la tarjeta de recuperación de
   // /train lo cuenta entre las sesiones que ha podido valorar.
   await page.goto("/train");
+  await page.getByText("En qué me baso").click();
   await expect(
     page.getByText(/sesi[oó]n(es)? en \d+ días/).first(),
   ).toBeVisible();

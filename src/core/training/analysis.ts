@@ -5,6 +5,7 @@ import {
   type FatigueAssessment,
   type FatigueExerciseInput,
 } from "@/core/training/fatigue";
+import type { PainAreaSummary } from "@/core/training/pain-skip";
 import {
   suggestProgression,
   type ProgressionSuggestion,
@@ -86,6 +87,8 @@ export interface TrainingContext {
   variants: ContextVariant[];
   /** Semanas de acumulación continua sin descarga. */
   weeksSinceDeload: number | null;
+  /** Molestias que hicieron saltar ejercicios, por zona. Informan, no puntúan. */
+  painAreas?: PainAreaSummary[];
 }
 
 export interface VariantAnalysis {
@@ -388,7 +391,7 @@ export function analyzeTraining(context: TrainingContext): TrainingAnalysis {
     // Con una máquina nueva todavía calibrando, el tramo no dice nada del
     // RENDIMIENTO: bajar la carga ahí es elegir la de partida. La sugerencia
     // ("baja en esta máquina") se conserva; la etiqueta de regresión o meseta,
-    // que leen la fatiga, el rendimiento global y Coach AI, no. Lo mismo con
+    // que leen la fatiga, y el rendimiento global, no. Lo mismo con
     // un ejercicio recién introducido: aún está buscando su carga de partida.
     const introducing =
       change === null &&
@@ -451,7 +454,7 @@ export function recoveryVeto(fatigue: FatigueAssessment): RecoveryVeto | null {
   if (fatigue.jointPain.level === "ACTION") {
     return {
       kind: "JOINT_PAIN",
-      message: `${fatigue.jointPain.message ?? "Has reportado dolor articular repetido."} La app no registra QUÉ articulación te duele, así que aplico el aviso a todos los ejercicios.`,
+      message: `${fatigue.jointPain.message ?? "Has reportado dolor articular repetido."} Es un aviso de la sesión entera, no de un ejercicio concreto, así que lo aplico a todos.`,
     };
   }
   if (fatigue.decision === "DELOAD_RECOMMENDED") {

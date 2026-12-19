@@ -105,14 +105,22 @@ export type EnergyEstimateKind = z.infer<typeof EnergyEstimateKind>;
  * número sin su procedencia haría imposible saber si dos lecturas son
  * comparables.
  *
- * De momento solo dos valores, que es exactamente lo que el onboarding
- * pregunta (`bodyFatMeasured`): MEASURED = DEXA o plicómetro; ESTIMATED =
- * báscula o estimación visual. La columna es `String`, así que afinar esto a
- * métodos concretos (BIA_SCALE, SKINFOLD, DXA…) cuando el check-in los
- * pregunte no exigirá migración.
+ * MEASURED = DEXA o plicómetro; ESTIMATED = otra báscula o estimación visual;
+ * SMART_SCALE = la báscula conectada (Withings). La conectada va aparte de
+ * ESTIMATED porque el motor solo compara lecturas de la misma procedencia: la
+ * primera lectura de la báscula nueva menos la última estimación a ojo mediría
+ * el cambio de método, no el tuyo.
  */
-export const BodyFatReliability = z.enum(["MEASURED", "ESTIMATED"]);
+export const BodyFatReliability = z.enum([
+  "MEASURED",
+  "ESTIMATED",
+  "SMART_SCALE",
+]);
 export type BodyFatReliability = z.infer<typeof BodyFatReliability>;
+
+/** Estado de la conexión con Withings. */
+export const WithingsStatus = z.enum(["ACTIVE", "REAUTH_REQUIRED"]);
+export type WithingsStatus = z.infer<typeof WithingsStatus>;
 
 /**
  * Con cuántas tomas se obtuvo una medida de cintura.
@@ -233,6 +241,19 @@ export const Contraindication = z.enum([
   "ANKLE",
 ]);
 export type Contraindication = z.infer<typeof Contraindication>;
+
+/**
+ * Zona del cuerpo por la que un ejercicio se saltó o se cortó
+ * (`WorkoutExercise.painSkipArea`). Es `Contraindication` más lo que en la
+ * práctica también duele y no es una contraindicación del catálogo.
+ */
+export const PainArea = z.enum([
+  ...Contraindication.options,
+  "NECK",
+  "UPPER_BACK",
+  "OTHER",
+]);
+export type PainArea = z.infer<typeof PainArea>;
 
 export const MesocycleStatus = z.enum([
   "PLANNED",

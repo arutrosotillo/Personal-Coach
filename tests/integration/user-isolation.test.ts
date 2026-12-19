@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import type { CoachProvider } from "@/ai/provider";
 import { bodyMeasurementSchema } from "@/core/schemas/body-measurement";
 import { addDays } from "@/core/dates";
 import { onboardingSchema } from "@/core/schemas/onboarding";
@@ -47,7 +46,6 @@ const { getTrainingAnalysis } =
   await import("@/server/services/fatigue.service");
 const { getExerciseHistorySummary } =
   await import("@/server/services/progression.service");
-const { askCoach } = await import("@/server/services/coach.service");
 const { getProfileOverview } =
   await import("@/server/repositories/profile.repo");
 const body = await import("@/server/services/body.service");
@@ -816,82 +814,8 @@ describe("check-in y objetivo son de cada uno (B4)", () => {
   });
 });
 
-describe("el contexto del AI Coach no mezcla usuarios", () => {
-  it("el contexto que se envía es el del perfil que pregunta", async () => {
-    // Proveedor falso: captura el contexto exacto que habría viajado a OpenAI.
-    //
-    // El método TIENE que llamarse `generate`, que es el único de
-    // `CoachProvider`. Con cualquier otro nombre la llamada lanza, `runCoach`
-    // la captura y devuelve ERROR, y el contexto se queda vacío: las
-    // aserciones de abajo se cumplirían sobre una cadena vacía y este test
-    // —que es el que vigila que no se filtren datos de otra persona a
-    // OpenAI— pasaría sin haber mirado nada. De ahí el tipado explícito y la
-    // comprobación de que se llamó de verdad.
-    let capturado: string | null = null;
-    const proveedor: CoachProvider = {
-      generate: async (peticion) => {
-        capturado = peticion.contextJson;
-        return {
-          kind: "OK",
-          text: JSON.stringify({
-            headline: "ok",
-            highlights: [],
-            fatigue: null,
-            recommendation: "ok",
-            hypotheses: [],
-          }),
-          model: "fake",
-          inputTokens: 0,
-          outputTokens: 0,
-          estimatedCostUsd: null,
-        };
-      },
-    };
-    await askCoach(
-      B.profileId,
-      { task: "WEEKLY" },
-      proveedor,
-      new Date("2026-06-10T10:00:00Z"),
-    );
-    expect(capturado).not.toBeNull();
-    const contexto: string = capturado!;
-    expect(contexto.length).toBeGreaterThan(0);
-
-    // ── B6: ningún NÚMERO CORPORAL de A puede aparecer en el contexto de B ──
-    //
-    // Es la comprobación que el bloque `body` hace necesaria: antes el
-    // contexto solo llevaba entrenamiento, así que bastaba vigilar ids. Ahora
-    // viajan peso, cintura y objetivo, que son datos personales.
-    const enviado = JSON.parse(capturado!) as {
-      body: {
-        weight: { latestKg: number | null };
-        goal: { targetWeightKg: number | null } | null;
-      } | null;
-    };
-    const cuerpoDeA = await prisma.bodyMeasurement.findMany({
-      where: { profileId: A.profileId },
-      select: { weightKg: true, waistCm: true },
-    });
-    if (enviado.body) {
-      // El peso que viaja es el de B (62 kg), nunca el de A (84).
-      expect(enviado.body.weight.latestKg).not.toBe(84);
-      for (const m of cuerpoDeA) {
-        if (m.weightKg !== null) {
-          expect(enviado.body.weight.latestKg).not.toBe(m.weightKg);
-        }
-      }
-    }
-
-    // Ningún identificador de A puede aparecer en el contexto de B.
-    expect(contexto).not.toContain(A.profileId);
-    expect(contexto).not.toContain(A.sessionId);
-    expect(contexto).not.toContain(A.programId);
-    expect(contexto).not.toContain(A.liveSessionId);
-    expect(contexto).not.toContain(A.templateExerciseId);
-    for (const id of A.templateIds) expect(contexto).not.toContain(id);
-  });
-
-  it("el resumen de perfil que alimenta al coach es el del perfil pedido", async () => {
+describe("el resumen de perfil no mezcla usuarios", () => {
+  it("es el del perfil pedido", async () => {
     const overviewA = await getProfileOverview(A.profileId);
     const overviewB = await getProfileOverview(B.profileId);
     expect(overviewA?.profile.id).toBe(A.profileId);

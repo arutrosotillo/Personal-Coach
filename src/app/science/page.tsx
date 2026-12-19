@@ -192,10 +192,10 @@ export default function SciencePage() {
       {/* Ningún ítem de la nav inferior corresponde a /science: sin esto el
           usuario solo puede salir con el botón atrás del navegador. */}
       <Link
-        href="/coach"
+        href="/settings"
         className="text-muted-foreground mt-6 inline-flex min-h-11 items-center text-sm underline underline-offset-2"
       >
-        ← Volver al coach
+        ← Volver
       </Link>
     </AppShell>
   );

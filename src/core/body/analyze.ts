@@ -43,7 +43,7 @@ import {
  * esta implementación.
  */
 
-export const BODY_ENGINE_VERSION = "1.0.0";
+export const BODY_ENGINE_VERSION = "1.1.0";
 
 // ── Normalización de la serie ────────────────────────────────────────────────
 
@@ -478,6 +478,7 @@ const emptyBodyFat = (config: BodyConfig): BodyFatAnalysis => ({
   excludedByReliability: 0,
   spanDays: null,
   measurementsUsed: 0,
+  trendAvailableFrom: null,
 });
 
 /**
@@ -518,6 +519,10 @@ function analyzeBodyFat(
     (p) => p.bodyFatReliability === reliability,
   );
   const excluded = withFat.length - comparable.length;
+  const trendAvailableFrom = addDays(
+    comparable[0].localDate,
+    config.bodyFatMinSpanDays,
+  );
 
   const base = {
     latestPct: pctPoints(last.bodyFatPct),
@@ -538,6 +543,7 @@ function analyzeBodyFat(
       reasonCode:
         excluded > 0 ? "BODY_FAT_RELIABILITY_CHANGED" : "TOO_FEW_MEASUREMENTS",
       spanDays: null,
+      trendAvailableFrom,
     };
   }
 
@@ -550,10 +556,24 @@ function analyzeBodyFat(
       status: "INSUFFICIENT_DATA",
       reasonCode: "SPAN_TOO_SHORT",
       spanDays,
+      trendAvailableFrom,
     };
   }
 
-  const changePp = last.bodyFatPct - first.bodyFatPct;
+  // Media de la primera semana contra media de la última, no una lectura contra
+  // otra: con la báscula conectada hay una al día y la impedancia se mueve un
+  // punto o dos por un vaso de agua. Con lecturas sueltas cada ventana tiene una
+  // sola y el resultado es el de siempre.
+  const lecturaMedia = (desde: string, hasta: string) =>
+    mean(
+      comparable
+        .filter((p) => p.localDate >= desde && p.localDate <= hasta)
+        .map((p) => p.bodyFatPct),
+    );
+  const ventana = config.bodyFatWindowDays - 1;
+  const changePp =
+    lecturaMedia(addDays(last.localDate, -ventana), last.localDate) -
+    lecturaMedia(first.localDate, addDays(first.localDate, ventana));
   if (Math.abs(changePp) < config.bodyFatMinChangePp) {
     return {
       ...emptyBodyFat(config),

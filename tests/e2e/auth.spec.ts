@@ -22,7 +22,6 @@ const RUTAS_PRIVADAS = [
   "/program/new",
   "/program/history",
   "/progress",
-  "/coach",
   "/science",
   "/settings",
   "/onboarding",
@@ -158,5 +157,7 @@ test("un usuario recién creado no ve el historial de otro", async ({
   await page.goto("/train");
   await expect(page.getByText(/Aún no hay programa/i)).toBeVisible();
   // Y no aparece nada del plan de nadie más.
-  await expect(page.getByRole("heading", { name: "Hoy" })).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { name: "Hoy", exact: true }),
+  ).toHaveCount(0);
 });

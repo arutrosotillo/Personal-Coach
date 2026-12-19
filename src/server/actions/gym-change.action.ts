@@ -30,7 +30,6 @@ function revalidateTraining() {
   revalidatePath("/program");
   revalidatePath("/train");
   revalidatePath("/progress");
-  revalidatePath("/coach");
   revalidatePath("/");
 }
 

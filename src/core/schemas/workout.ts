@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { SetType } from "@/core/enums";
+import { PainArea, SetType } from "@/core/enums";
 import { exerciseNoteSchema } from "@/core/schemas/exercise-note";
 
 /** Registro de una serie durante la ejecución. Validado en cliente y servidor. */
@@ -51,6 +51,17 @@ export const setPlannedSetsSchema = z.object({
 export type SetPlannedSetsData = z.output<typeof setPlannedSetsSchema>;
 
 /**
+ * Ejercicio saltado (o cortado) por molestias en una zona. `area: null` deshace
+ * la marca. Es un valor ABSOLUTO, como todo lo demás del lote: reintentarlo no
+ * cambia nada.
+ */
+export const setPainSkipSchema = z.object({
+  workoutExerciseId: z.string().min(1),
+  area: PainArea.nullable(),
+});
+export type SetPainSkipData = z.output<typeof setPainSkipSchema>;
+
+/**
  * El token de idempotencia del cierre. Lo genera el cliente UNA vez al pulsar
  * "Guardar y finalizar" y lo repite en cada reintento; el servidor lo usa para
  * reconocer su propio reintento en vez de contestar "esta valoración no se ha
@@ -84,6 +95,11 @@ export const syncOpSchema = z.discriminatedUnion("kind", [
     ...opEnvelope,
     kind: z.literal("SAVE_EXERCISE_NOTE"),
     payload: saveExerciseNoteOpSchema,
+  }),
+  z.object({
+    ...opEnvelope,
+    kind: z.literal("SET_PAIN_SKIP"),
+    payload: setPainSkipSchema,
   }),
   z.object({
     ...opEnvelope,

@@ -12,7 +12,7 @@ mantiene una vez allí.
         ▼
    Next.js 16 · Server Actions · runtime Node
         │                    │
-        │                    └──────────► OpenAI (la clave nunca sale del servidor)
+        │                    └──────────► Withings (al abrir la app; tokens cifrados)
         ▼
    Prisma 7 + @prisma/adapter-pg
         ▼
@@ -77,13 +77,13 @@ base de datos y se fija con `pnpm user:create`. Ver §9.
 **Settings → Environment Variables**. Ninguna lleva el prefijo `NEXT_PUBLIC_`,
 y por eso Next no expone ninguna al cliente.
 
-| Variable              | Valor                            | Entornos            |
-| --------------------- | -------------------------------- | ------------------- |
-| `DATABASE_URL`        | cadena de Neon **con** `-pooler` | Production          |
-| `DIRECT_DATABASE_URL` | cadena de Neon **sin** `-pooler` | Production          |
-| `AUTH_SECRET`         | el `openssl rand -base64 32`     | Production, Preview |
-| `OPENAI_API_KEY`      | tu clave de OpenAI               | Production          |
-| `AI_COACH_MODEL`      | `gpt-5.6-luna`                   | Production          |
+| Variable                 | Valor                            | Entornos            |
+| ------------------------ | -------------------------------- | ------------------- |
+| `DATABASE_URL`           | cadena de Neon **con** `-pooler` | Production          |
+| `DIRECT_DATABASE_URL`    | cadena de Neon **sin** `-pooler` | Production          |
+| `AUTH_SECRET`            | el `openssl rand -base64 32`     | Production, Preview |
+| `WITHINGS_CLIENT_ID`     | el de tu app de Withings         | Production          |
+| `WITHINGS_CLIENT_SECRET` | el secreto de esa app            | Production          |
 
 El modo offline **no lleva variable**. El service worker que permite recargar o
 reabrir la pantalla de entrenamiento sin cobertura forma parte del
@@ -96,8 +96,16 @@ pueda olvidar y dejarlo apagado.
 > reconoce. Y no definas `DATABASE_URL` a mano si la integración ya la
 > gestiona: tendrías dos fuentes para la misma variable.
 
-Sin `OPENAI_API_KEY` la app funciona entera: la sección Coach dice
-"AI Coach no configurado" y el resto del tracker no se entera.
+Las dos de Withings son opcionales: sin ellas la app funciona entera y el peso
+se anota a mano. Para tenerlas:
+
+1. Crea una aplicación en <https://developer.withings.com/dashboard/> (API
+   pública).
+2. Como dirección de retorno pon exactamente la que enseña **Ajustes → Báscula
+   Withings**: `https://<tu dominio>/api/withings/callback`.
+3. Copia el Client ID y el Secret a las dos variables y vuelve a desplegar.
+4. Pulsa **Conectar Withings** en Ajustes. Basta una vez; hazlo desde un
+   navegador donde ya tengas abierta la sesión de la app.
 
 ### 1.5 Separar preview de producción
 
@@ -259,15 +267,16 @@ no es parte del producto.
 
 ## 7. Seguridad
 
-- `DATABASE_URL`, `OPENAI_API_KEY` y `AUTH_SECRET` son variables de servidor en
+- `DATABASE_URL`, `WITHINGS_CLIENT_SECRET` y `AUTH_SECRET` son variables de servidor en
   Vercel. Ninguna lleva `NEXT_PUBLIC_`, así que Next no las incluye en el
-  bundle del cliente. `src/ai/config.ts` importa además `server-only`.
+  bundle del cliente.
 - La cookie de sesión es `HttpOnly` (el JavaScript de la página no la ve),
   `Secure` en producción y `SameSite=Lax`. Hay un E2E que lo comprueba.
 - La contraseña viaja por POST en el cuerpo del formulario. Nunca por query
   string, nunca a `localStorage`.
 - Rotar `AUTH_SECRET` en Vercel cierra la sesión en todos los dispositivos.
-  Es lo que hay que hacer si sospechas una fuga.
+  Es lo que hay que hacer si sospechas una fuga. También invalida los tokens
+  guardados de Withings (se cifran con él): hay que volver a conectar.
 - La app entera está detrás del proxy, incluidas las server actions, y cada
   acción vuelve a comprobar la sesión por su cuenta.
 - `robots: noindex` en toda la app: no tiene nada que hacer en un buscador.
@@ -278,13 +287,13 @@ no es parte del producto.
 
 ## 8. Coste
 
-| Componente | Plan                         | Coste       |
-| ---------- | ---------------------------- | ----------- |
-| Vercel     | Hobby                        | 0 €         |
-| Neon       | Free (0,5 GB, escala a cero) | 0 €         |
-| Copias     | volcado a disco propio       | 0 €         |
-| Dominio    | `*.vercel.app`               | 0 €         |
-| OpenAI     | ~0,0014 $ por consulta       | ~0,07 $/mes |
+| Componente | Plan                         | Coste |
+| ---------- | ---------------------------- | ----- |
+| Vercel     | Hobby                        | 0 €   |
+| Neon       | Free (0,5 GB, escala a cero) | 0 €   |
+| Copias     | volcado a disco propio       | 0 €   |
+| Dominio    | `*.vercel.app`               | 0 €   |
+| Withings   | API pública                  | 0 €   |
 
 Dimensionamiento: una base con 32 sesiones y 413 series ocupa 88 KB
 comprimida. Años de entrenamiento caben de sobra en 0,5 GB.

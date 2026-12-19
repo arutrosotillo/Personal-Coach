@@ -53,30 +53,46 @@ test("un perfil recién creado ve una pantalla útil, no una rota", async ({
 test("anotar el peso del día desde Hoy, y corregirlo", async ({ page }) => {
   await page.goto("/");
 
-  // El onboarding ya dejó el peso de hoy, así que la tarjeta ofrece corregir.
-  await expect(page.getByText("Tu peso de hoy")).toBeVisible();
-  await page.getByRole("button", { name: "Corregir" }).click();
-
+  // El onboarding ya dejó el peso de hoy, así que la fila ofrece corregirlo.
+  await page.getByRole("button", { name: /^Corregir peso/ }).click();
   const campo = page.locator("#quick-weight");
   await expect(campo).toBeVisible();
   await campo.fill("83,2");
   await page.getByRole("button", { name: "Guardar" }).click();
 
-  // Feedback inmediato y el valor nuevo en su sitio. Se acota a la tarjeta
-  // porque el toast también contiene el número.
+  // Feedback inmediato y el valor nuevo en su sitio, también en la tendencia.
   await expect(page.getByText(/Peso de hoy guardado/)).toBeVisible();
-  const tarjeta = page
-    .locator('[data-slot="card"]')
-    .filter({ hasText: "Tu peso de hoy" });
-  await expect(tarjeta.getByText("83,2 kg")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Corregir peso: 83,2 kg" }),
+  ).toBeVisible();
 
   // Y persiste: no es solo estado de React.
   await page.reload();
   await expect(
+    page.getByRole("button", { name: "Corregir peso: 83,2 kg" }),
+  ).toBeVisible();
+  await expect(
     page
       .locator('[data-slot="card"]')
-      .filter({ hasText: "Tu peso de hoy" })
-      .getByText("83,2 kg"),
+      .filter({ hasText: "Tendencia de peso" })
+      .getByText("83,2"),
+  ).toBeVisible();
+});
+
+test("anotar la comida del día desde Hoy, y borrarla", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: /^Anotar comida/ }).click();
+  await page.getByLabel("kcal del día").fill("2100");
+  await page.getByLabel("Proteína (g), opcional").fill("150");
+  await page.getByRole("button", { name: "Guardar" }).click();
+  await expect(
+    page.getByRole("button", { name: /^Corregir comida: .*150 g prot/ }),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: /^Corregir comida/ }).click();
+  await page.getByRole("button", { name: "Borrar este registro" }).click();
+  await expect(
+    page.getByRole("button", { name: /^Anotar comida/ }),
   ).toBeVisible();
 });
 
@@ -133,13 +149,10 @@ test("la pantalla funciona en móvil estrecho y en escritorio", async ({
 }) => {
   // Se vuelve a dejar una medición para tener gráfico y tarjetas.
   await page.goto("/");
-  await page.getByRole("button", { name: "Guardar" }).isVisible();
-  const campo = page.locator("#quick-weight");
-  if (await campo.isVisible()) {
-    await campo.fill("83");
-    await page.getByRole("button", { name: "Guardar" }).click();
-    await expect(page.getByText(/Peso de hoy guardado/)).toBeVisible();
-  }
+  await page.getByRole("button", { name: /^Anotar peso/ }).click();
+  await page.locator("#quick-weight").fill("83");
+  await page.getByRole("button", { name: "Guardar" }).click();
+  await expect(page.getByText(/Peso de hoy guardado/)).toBeVisible();
 
   for (const viewport of [
     { name: "móvil estrecho", width: 320, height: 640 },

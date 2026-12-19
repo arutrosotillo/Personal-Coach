@@ -46,6 +46,7 @@ export interface BodyConfig {
   readonly bodyFatMinChangePp: number;
   readonly bodyFatMinSpanDays: number;
   readonly bodyFatMinMeasurements: number;
+  readonly bodyFatWindowDays: number;
   readonly bodyFatLookbackDays: number;
   readonly weeklyMeanResidualSdFloorKg: number;
 }
@@ -261,6 +262,12 @@ export const BODY_CONFIG: BodyConfig = {
   /** [HEURÍSTICA] Es una métrica mensual: antes de un mes no hay señal. */
   bodyFatMinSpanDays: 28,
   bodyFatMinMeasurements: 2,
+  /**
+   * [HEURÍSTICA] Se compara la media de los primeros días con la de los
+   * últimos. Muy por debajo de la mitad de `bodyFatMinSpanDays`, para que las
+   * dos ventanas no se solapen nunca.
+   */
+  bodyFatWindowDays: 7,
   /** Horizonte máximo hacia atrás, en días (24 semanas ≈ 6 lecturas mensuales). */
   bodyFatLookbackDays: 168,
 

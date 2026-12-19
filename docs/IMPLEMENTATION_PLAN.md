@@ -12,7 +12,8 @@ Fases pequeñas y verificables. Regla: la app es completamente utilizable al fin
 - ✅ **F3.2b / F3.2c — Motor de progresión v2 + calidad del dato de RIR**
   (ver `docs/TRAINING_ENGINE_FINAL_AUDIT.md`).
 - ✅ **F3.3 — Recencia, fatiga y deload reactivo** (advisory, nunca automático).
-- ✅ **Coach AI v1** — adelantada desde F6: capa read-only sobre los motores.
+- ❌ **Coach AI** — se adelantó una v1 y se retiró en 2026-12: no se usaba.
+- ✅ **Portada única, báscula Withings y ejercicios saltados por molestias** (2026-12).
 - ✅ **Sección Ciencia** (`/science`) con bibliografía verificada.
 - ✅ **Ciclos y nutrición adaptativa** (adelanto de F4): finalizar/empezar ciclos
   con resumen congelado, mantenimiento aprendido por balance energético,
@@ -52,9 +53,9 @@ TDEE dinámico, macros, EMA + tendencia, adherencia por componentes, ajuste R0�
 
 Dashboard completo, 7 gráficas con marcadores de eventos, panel de adherencia, calendario, UI de PersonalEvents, pantalla de recomendaciones (aceptar/editar/rechazar, precedencia y supresión persistida), golden files de los 10 perfiles sintéticos. Aceptación: golden verdes; E2E weekly-review. **Hito: app completamente utilizable sin IA.**
 
-## F6 — Coach AI
+## F6 — Coach AI (retirada)
 
-Proveedor abstracto (OpenAI + Fake + stub Ollama), migración de las 6 tablas de IA, context builder + packs + intención, 13 tools read-only, chat UI, resumen semanal cacheado por contextHash, análisis mensual bajo demanda, memoria gestionable, presupuesto/límites/bloqueos, consentimiento + "Datos que se enviarán", filtros pre/post, suite completa de tests de IA (sin API real). El modelo concreto se elige al empezar esta fase consultando documentación y precios vigentes. Aceptación: banco de AI_EVALUATION.md respondido con Fake; regresión completa con `AI_ENABLED=false`.
+La v1 se retiró en 2026-12 porque no se usaba. La app no lleva IA.
 
 ## F7 — PWA, exportación y QA final
 

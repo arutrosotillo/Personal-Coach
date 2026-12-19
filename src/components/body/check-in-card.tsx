@@ -34,6 +34,7 @@ import {
 const RELIABILITY_LABEL: Record<BodyFatReliability, string> = {
   MEASURED: "DEXA o plicómetro",
   ESTIMATED: "báscula o estimación",
+  SMART_SCALE: "báscula Withings",
 };
 
 export interface CheckInGoal {

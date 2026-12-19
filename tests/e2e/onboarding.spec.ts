@@ -87,7 +87,9 @@ test("onboarding completo crea el plan y persiste tras recargar", async ({
     .click();
 
   // Dashboard con el plan creado
-  await expect(page.getByRole("heading", { name: "Hoy" })).toBeVisible({
+  await expect(
+    page.getByRole("heading", { name: "Hoy", exact: true }),
+  ).toBeVisible({
     timeout: 15_000,
   });
   // El objetivo elegido es el primer CICLO: se nombra como tal, con su ritmo.
@@ -96,12 +98,14 @@ test("onboarding completo crea el plan y persiste tras recargar", async ({
     .filter({ hasText: "Definición" });
   await expect(ciclo.getByText("Semana 1")).toBeVisible();
   await expect(ciclo.getByText(/de tu peso por semana/)).toBeVisible();
-  await expect(page.getByText(/g proteína/)).toBeVisible();
-  await expect(page.getByText(/5 días\/semana/)).toBeVisible();
+  await expect(ciclo.getByText("proteína")).toBeVisible();
+  await expect(page.getByText("0 de 5 esta semana")).toBeVisible();
 
   // Persistencia tras recarga
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Hoy" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Hoy", exact: true }),
+  ).toBeVisible();
   await expect(ciclo.getByText("Semana 1")).toBeVisible();
 
   // El programa muestra el bloque "Por qué" y respeta la restricción

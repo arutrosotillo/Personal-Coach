@@ -6,13 +6,18 @@ import type {
   TrainingContext,
 } from "@/core/training/analysis";
 import { loadSegmentOn, splitBySegment } from "@/core/training/equipment";
+import {
+  effectivePlannedSets,
+  summarizePainSkips,
+} from "@/core/training/pain-skip";
 import { prisma } from "@/server/db";
 import { listEquipmentChangePoints } from "@/server/repositories/equipment-change.repo";
+import { parsePainArea } from "@/server/repositories/workout.repo";
 
 /**
  * Lectura longitudinal del entrenamiento (Fase 3.3). Una sola fuente para el
- * motor de fatiga y para el context builder de Coach AI: así los dos ven
- * exactamente los mismos hechos y no pueden divergir.
+ * motor de fatiga, el rendimiento y las pantallas: así todos ven exactamente
+ * los mismos hechos y no pueden divergir.
  *
  * Todo lo que devuelve son DATOS CRUDOS AGREGADOS; ninguna interpretación vive
  * aquí (eso es `core/`).
@@ -102,7 +107,19 @@ export async function getTrainingContext(
   const contextSessions: ContextSession[] = sessions
     .filter((s) => s.localDate >= sinceLocalDate)
     .map((s) => {
-      const plannedSets = s.exercises.reduce((a, e) => a + e.plannedSets, 0);
+      // Lo saltado por molestias sale del denominador: si no, dejar de hacer un
+      // ejercicio que duele contaba como "sesión acortada", que es una señal de
+      // FATIGA, y acababa empujando una recomendación de descarga.
+      const plannedSets = s.exercises.reduce(
+        (a, e) =>
+          a +
+          effectivePlannedSets({
+            plannedSets: e.plannedSets,
+            loggedSets: e.setLogs.length,
+            painSkipArea: parsePainArea(e.painSkipArea),
+          }),
+        0,
+      );
       const loggedSets = s.exercises.reduce((a, e) => a + e.setLogs.length, 0);
       return {
         id: s.id,
@@ -184,6 +201,9 @@ export async function getTrainingContext(
       // Los datos NO se pierden: las series, cargas, reps y RIR siguen en la
       // base, en el historial y en el e1RM (`getVariantHistory` los lee).
       if (session.weekKind === "DELOAD") continue;
+      // Ni las cortadas por molestias, igual que en `workout.repo`: el motor
+      // tiene que ver los mismos hechos en las dos pantallas.
+      if (we.painSkipArea !== null) continue;
       entry.exposures.push({
         localDate: session.localDate,
         sets: we.setLogs.map((x) => ({
@@ -227,12 +247,32 @@ export async function getTrainingContext(
 
   const weeksSinceDeload = await accumulationWeeks(profileId, todayLocalDate);
 
+  const painAreas = summarizePainSkips(
+    sessions.flatMap((s) =>
+      s.exercises.flatMap((we) => {
+        const area = parsePainArea(we.painSkipArea);
+        return area === null
+          ? []
+          : [
+              {
+                sessionId: s.id,
+                localDate: s.localDate,
+                area,
+                exerciseName: we.exerciseVariant.exercise.name,
+              },
+            ];
+      }),
+    ),
+    todayLocalDate,
+  );
+
   return {
     todayLocalDate,
     sinceLocalDate,
     sessions: contextSessions,
     variants,
     weeksSinceDeload,
+    painAreas,
   };
 }
 

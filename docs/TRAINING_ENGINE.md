@@ -149,7 +149,7 @@ por serie, longitud `plannedSets`), `confidence` (3 niveles), `explanation` con 
 
 **`PLATEAU_SIGNAL`**: 3 exposiciones al mismo peso sin batir el mejor total de repeticiones. Es
 **solo informativa** — viaja en `signals`, nunca cambia la acción y nunca dispara volumen, deload,
-cambio de ejercicio ni de mesociclo. Es input para F3.3/F3.4 y Coach AI.
+cambio de ejercicio ni de mesociclo. Es input para F3.3/F3.4.
 
 **Confianza**: `HIGH` = ≥3 exposiciones válidas + RIR completo + sesión completa · `MEDIUM` = ≥2
 exposiciones o datos parciales · `LOW` = 1 exposición, sesión incompleta o **ningún RIR registrado**.
@@ -363,8 +363,6 @@ punto, y el historial entero sigue intacto. Lógica pura en `src/core/training/e
   muestra aparte («con la máquina anterior, no se compara»).
 - **Resumen de ciclo**: solo se compara el tramo vigente al final del ciclo; lo que cambió de máquina
   a mitad de ciclo se cuenta en `excludedByEquipmentChange` en vez de leerse como una bajada.
-- **Coach AI**: el contexto marca `equipmentChange` y **no lleva** las cargas de la máquina anterior;
-  el guardrail de cifras bloquea cualquier carga que no esté en los datos.
 
 **Prescripción**: cambiar de variante (en `/program` o sustituyendo en la sesión) conserva series,
 rango, descanso y RIR. Única excepción, de seguridad: el RIR sube al mínimo de la variante nueva si
@@ -418,6 +416,18 @@ Umbrales en `BLOCK_STATS` (`training-config.ts`).
 > que no existen (la bajada se dimensiona por equivalencia, §1b); §4 habla de
 > una ventana de 2 semanas (real: 21 días) y de que el dolor puntúa 2 (real:
 > **el dolor no puntúa**, va por su vía y veta subidas).
+
+## 1i. Ejercicios saltados por molestias (2026-12)
+
+`src/core/training/pain-skip.ts` + `veto.ts`. La persona marca la zona; la app no diagnostica.
+
+- **Adherencia**: las series que faltan de un ejercicio marcado no son pendientes. Lo previsto pasa a
+  ser lo hecho (`effectivePlannedSets`), así que no suma a `SESSION_COMPLETION_DROP`.
+- **Progresión**: veto `PAIN_SKIP` de ESE ejercicio mientras lo último que se sabe de él es que se
+  saltó por molestias. Mantiene la carga; nunca la baja por su cuenta ni toca los demás ejercicios.
+- **Aviso por zona** en una ventana de 28 días: `PAIN_SKIP_ONCE` informa; con 2 o más sesiones,
+  `PAIN_SKIP_REPEATED` sugiere cambiar el ejercicio y, si sigue, un profesional. Es una heurística.
+- No es una señal de fatiga: no suma puntos hacia una descarga.
 
 ## 2. Progressive overload — double progression (F3, SUPERSEDED por §1b)
 

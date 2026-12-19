@@ -199,9 +199,12 @@ test("recargar y reabrir la app sin cobertura recupera la sesión entera", async
     { timeout: 90_000 },
   );
   await tercera.reload();
-  await expect(tercera.getByRole("button", { name: "✓ Hecha" })).toHaveCount(4, {
-    timeout: 30_000,
-  });
+  await expect(tercera.getByRole("button", { name: "✓ Hecha" })).toHaveCount(
+    4,
+    {
+      timeout: 30_000,
+    },
+  );
   // La nota llegó al servidor, y sigue ahí tras recargar con conexión.
   await expect(
     tercera.getByText("Escrita con la app muerta y sin cobertura"),

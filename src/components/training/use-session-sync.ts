@@ -3,7 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import type { NotesMap, RowsMap } from "@/lib/offline/session-snapshot";
+import type {
+  NotesMap,
+  PainSkipsMap,
+  RowsMap,
+} from "@/lib/offline/session-snapshot";
 import {
   browserStorage,
   createSnapshotStore,
@@ -17,6 +21,7 @@ import {
   isDegraded,
   markTransportFailure,
   noteOpKey,
+  painOpKey,
   pendingCount,
   pendingNoteVariantIds,
   plannedOpKey,
@@ -25,6 +30,7 @@ import {
   type FinishOpPayload,
   type LogSetOpPayload,
   type Outbox,
+  type PainSkipOpPayload,
   type PlannedSetsOpPayload,
   type SaveNoteOpPayload,
 } from "@/lib/offline/sync-ops";
@@ -72,6 +78,8 @@ export interface SessionSync {
   queuePlanned: (payload: PlannedSetsOpPayload) => void;
   /** Guarda la nota de una variante. Local al instante, servidor cuando pueda. */
   queueNote: (payload: SaveNoteOpPayload) => void;
+  /** Marca (o desmarca) un ejercicio como saltado por molestias. */
+  queuePainSkip: (payload: PainSkipOpPayload) => void;
   queueFinish: (feedback: Omit<FinishOpPayload, "token">) => void;
 }
 
@@ -96,6 +104,7 @@ export function useSessionSync(options: {
   /** Estado de pantalla que hay que poder recuperar tras recargar. */
   rows: RowsMap;
   notes: NotesMap;
+  painSkips: PainSkipsMap;
   variantByExercise: Record<string, string>;
   current: number;
   restEndsAt: number | null;
@@ -107,6 +116,7 @@ export function useSessionSync(options: {
     restored,
     rows,
     notes,
+    painSkips,
     variantByExercise,
     current,
     restEndsAt,
@@ -160,6 +170,7 @@ export function useSessionSync(options: {
       sessionId,
       rows,
       notes,
+      painSkips,
       variantByExercise,
       current,
       restEndsAt,
@@ -174,6 +185,7 @@ export function useSessionSync(options: {
     sessionId,
     rows,
     notes,
+    painSkips,
     variantByExercise,
     current,
     restEndsAt,
@@ -291,6 +303,15 @@ export function useSessionSync(options: {
     );
   }, []);
 
+  const queuePainSkip = useCallback((payload: PainSkipOpPayload) => {
+    setOutbox((prev) =>
+      enqueue(prev, painOpKey(payload.workoutExerciseId), {
+        kind: "SET_PAIN_SKIP",
+        payload,
+      }),
+    );
+  }, []);
+
   const queueFinish = useCallback(
     (feedback: Omit<FinishOpPayload, "token">) => {
       setFinishedLocally(true);
@@ -331,6 +352,7 @@ export function useSessionSync(options: {
     queueSet,
     queuePlanned,
     queueNote,
+    queuePainSkip,
     queueFinish,
   };
 }

@@ -502,7 +502,7 @@ export function assessFatigue(
   // manda retirar el ejercicio y consultar con un profesional.
   const sigueConElPlan =
     jointPainLevel === "ACTION"
-      ? " Pero atento al aviso de dolor de abajo."
+      ? " Pero atento al aviso de dolor."
       : " Sigue con el plan.";
   // ¿Está el usuario HACIENDO ya la descarga? Si su última sesión se registró
   // como descarga, seguir diciéndole "te recomiendo una semana de descarga" es
@@ -525,8 +525,8 @@ export function assessFatigue(
           ? `${tally}, nada que indique fatiga acumulada.${sigueConElPlan}`
           : `Sin señales de fatiga en tus últimas ${sessions.length} ${sessions.length === 1 ? "sesión" : "sesiones"}${spanDays > 0 ? ` (${spanDays} ${spanDays === 1 ? "día" : "días"})` : ""}.${sigueConElPlan}`;
 
-  // Explicación LARGA con todos los números: la consume Coach AI y el fallback
-  // determinista, no la tarjeta (que ya lista las señales una a una).
+  // Explicación LARGA con todos los números: el detalle entero en
+  // prosa. La tarjeta no la usa, porque ya lista las señales una a una.
   const explanation = [
     ...signals.map((s) => s.message),
     headline,

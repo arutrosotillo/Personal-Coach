@@ -1,7 +1,6 @@
-import Link from "next/link";
-
 import { CycleSummaryView } from "@/components/cycles/cycle-summary-view";
 import { AppShell } from "@/components/layout/app-shell";
+import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatShortDate, formatSigned } from "@/lib/body-labels";
@@ -42,15 +41,10 @@ export default async function CyclesPage() {
 
   return (
     <AppShell>
-      <div className="mb-4">
-        <Link
-          href="/progress"
-          className="text-muted-foreground text-sm underline underline-offset-4"
-        >
-          ← Progreso
-        </Link>
-        <h1 className="mt-2 text-2xl font-semibold">Tus ciclos</h1>
-      </div>
+      <PageHeader
+        title="Tus ciclos"
+        back={{ href: "/progress", label: "Progreso" }}
+      />
 
       <div className="space-y-4">
         {items.map((item) => (

@@ -11,7 +11,11 @@ import {
 } from "@/core/training/progression";
 import { DEFAULT_TIMEZONE, toLocalDate } from "@/core/dates";
 import { loadSegmentOn, splitBySegment } from "@/core/training/equipment";
-import { applyRecoveryVeto, type RecoveryVeto } from "@/core/training/veto";
+import {
+  applyRecoveryVeto,
+  painSkipVeto,
+  type RecoveryVeto,
+} from "@/core/training/veto";
 import { listEquipmentChangePoints } from "@/server/repositories/equipment-change.repo";
 import type { ExecutionSession } from "@/server/repositories/workout.repo";
 import { getVariantHistory } from "@/server/repositories/workout.repo";
@@ -29,6 +33,9 @@ import { getVariantHistory } from "@/server/repositories/workout.repo";
  * suspende las subidas de carga. Sin él, esta pantalla podía decir "sube a
  * 85 kg" mientras la tarjeta de recuperación decía "retira el ejercicio que te
  * duele" — COACH_PHILOSOPHY §2 da precedencia a la salud.
+ *
+ * Aparte, un ejercicio que la última vez se saltó por molestias lleva su propio
+ * veto: el de la sesión, si lo hay, manda.
  */
 export function buildSuggestions(
   session: ExecutionSession,
@@ -60,7 +67,10 @@ export function buildSuggestions(
         ? { sinceLocalDate: ex.equipmentChange.sinceLocalDate }
         : null,
     });
-    out[ex.id] = applyRecoveryVeto(suggestion, veto);
+    out[ex.id] = applyRecoveryVeto(
+      suggestion,
+      veto ?? painSkipVeto(ex.lastPainSkip),
+    );
   }
   return out;
 }

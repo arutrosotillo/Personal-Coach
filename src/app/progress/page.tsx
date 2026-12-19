@@ -8,7 +8,9 @@ import { InsightCard } from "@/components/body/insight-card";
 import { TargetWeightActions } from "@/components/body/target-weight-actions";
 import { MeasurementHistory } from "@/components/body/measurement-history";
 import { WeightChart } from "@/components/body/weight-chart";
+import { TrendSparkline } from "@/components/home/trend-sparkline";
 import { AppShell } from "@/components/layout/app-shell";
+import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -23,6 +25,7 @@ import {
   WEIGHT_REASON_HINT,
   WEIGHT_STATUS_TITLE,
 } from "@/lib/body-labels";
+import { bodyFatLine } from "@/lib/home-labels";
 import { getCurrentProfile } from "@/server/auth/current-user";
 import {
   getBodyProgress,
@@ -36,7 +39,7 @@ import { getCalorieAdjustment } from "@/server/services/nutrition-adjustment.ser
 export const dynamic = "force-dynamic";
 
 /**
- * Progreso corporal.
+ * Progreso corporal: el detalle al que se llega tocando la portada.
  *
  * La pantalla no interpreta: enseña exactamente lo que dice el motor y con sus
  * mismas cautelas. Tres reglas que explican por qué no hay flechas de colores:
@@ -119,80 +122,77 @@ export default async function ProgressPage() {
     phaseStartLocalDate !== null &&
     history.some((m) => m.localDate < phaseStartLocalDate);
 
+  const fatLine = bodyFatLine(bodyFat, todayLocalDate);
+  // Solo lecturas del mismo método: mezcladas, el salto sería del aparato.
+  const fatPoints = history
+    .filter(
+      (m) =>
+        m.bodyFatPct !== null &&
+        m.bodyFatReliability === bodyFat.latestReliability,
+    )
+    .map((m) => ({
+      localDate: m.localDate,
+      raw: m.bodyFatPct as number,
+      trend: m.bodyFatPct as number,
+    }))
+    .reverse();
+
   const RECIENTES = 20;
   const recientes = history.slice(0, RECIENTES);
 
   return (
     <AppShell>
-      <h1 className="mb-4 text-2xl font-semibold">Progreso</h1>
+      <PageHeader title="Progreso" back={{ href: "/", label: "Hoy" }} />
 
-      <div className="space-y-4">
-        {/* ── En qué ciclo estás, tus calorías y tu mantenimiento ── */}
-        <CycleCard overview={cycle} />
-        <CompositionCard advisory={cycle.composition} />
-
-        {/* ── Peso y tendencia ── */}
+      <div className="space-y-3">
+        {/* ── Peso: número, tendencia y curva en la misma tarjeta. La curva es
+             el historial COMPLETO aunque la tendencia se acote a la fase actual:
+             acotar lo que se afirma no es borrar lo que se ve. ── */}
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Peso</CardTitle>
           </CardHeader>
-          <CardContent className="space-y-3">
+          <CardContent className="space-y-4">
             {weight.latestKg === null ? (
               <p className="text-muted-foreground text-sm">
                 Aún no has registrado ningún peso.
               </p>
             ) : (
-              <div className="space-y-2">
-                <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <p className="text-muted-foreground text-xs">
+                    Último pesaje ·{" "}
+                    {formatShortDate(weight.latestLocalDate!, todayLocalDate)}
+                  </p>
+                  <p className="tnum text-4xl font-semibold tracking-tight">
+                    {formatNumber(weight.latestKg)}
+                    <span className="text-muted-foreground ml-1 text-base font-normal">
+                      kg
+                    </span>
+                  </p>
+                </div>
+                {referenceKg !== null ? (
                   <div>
                     <p className="text-muted-foreground text-xs">
-                      Último pesaje ·{" "}
-                      {formatShortDate(weight.latestLocalDate!, todayLocalDate)}
+                      Peso de referencia
                     </p>
-                    <p className="tnum text-4xl font-semibold">
-                      {formatNumber(weight.latestKg)}
-                      <span className="text-muted-foreground ml-1 text-lg font-normal">
+                    <p className="tnum text-4xl font-semibold tracking-tight">
+                      {formatNumber(referenceKg)}
+                      <span className="text-muted-foreground ml-1 text-base font-normal">
                         kg
                       </span>
                     </p>
                   </div>
-                  {referenceKg !== null ? (
-                    <div>
-                      <p className="text-muted-foreground text-xs">
-                        Peso de referencia
-                      </p>
-                      <p className="tnum text-4xl font-semibold">
-                        {formatNumber(referenceKg)}
-                        <span className="text-muted-foreground ml-1 text-lg font-normal">
-                          kg
-                        </span>
-                      </p>
-                    </div>
-                  ) : null}
-                </div>
-                {referenceKg !== null ? (
-                  <p className="text-muted-foreground text-xs">
-                    El peso de referencia es la media suavizada de tus pesajes:
-                    es el que usa la app para tu objetivo. Un pesaje suelto
-                    puede moverse un kilo de un día a otro por agua y sal.
-                  </p>
-                ) : null}
-                {weight.series.length > 1 && weight.totalChangeKg !== null ? (
-                  <p className="text-muted-foreground tnum text-xs">
-                    {formatSigned(weight.totalChangeKg, 1)} kg desde el primer
-                    registro
-                  </p>
                 ) : null}
               </div>
             )}
 
-            <div className="border-border border-t pt-3">
+            <div>
               <p className="font-medium">
                 {WEIGHT_STATUS_TITLE[weight.status]}
               </p>
-
               {showsSlope(weight.status) && weight.trend ? (
-                <p className="text-muted-foreground tnum mt-1 text-sm">
+                <p className="text-muted-foreground tnum mt-0.5 text-sm">
                   <span className="text-foreground font-medium">
                     {formatSigned(weight.trend.slopePerWeek)} kg/semana
                   </span>{" "}
@@ -206,7 +206,7 @@ export default async function ProgressPage() {
               ) : weight.trend ? (
                 // Sin dirección afirmable se enseña el margen, nunca la
                 // pendiente: es lo único que se puede sostener.
-                <p className="text-muted-foreground tnum mt-1 text-sm">
+                <p className="text-muted-foreground tnum mt-0.5 text-sm">
                   Margen actual:{" "}
                   {formatConfidenceInterval(
                     weight.trend.ciLowPerWeek,
@@ -215,39 +215,95 @@ export default async function ProgressPage() {
                   )}
                 </p>
               ) : null}
-
               {WEIGHT_REASON_HINT[weight.reasonCode] ? (
-                <p className="text-muted-foreground mt-1 text-sm">
+                <p className="text-muted-foreground mt-0.5 text-sm">
                   {WEIGHT_REASON_HINT[weight.reasonCode]}
                 </p>
               ) : null}
+            </div>
 
-              {weight.windowDays !== null ? (
-                <p className="text-muted-foreground mt-2 text-xs">
-                  Calculado sobre los {formatWindow(weight.windowDays)} ·{" "}
-                  {weight.measurementsInWindow} pesajes
+            {chartSeries.length >= 2 ? (
+              <WeightChart
+                series={chartSeries}
+                todayLocalDate={todayLocalDate}
+              />
+            ) : null}
+
+            <div className="text-muted-foreground tnum space-y-1 text-xs">
+              {referenceKg !== null ? (
+                <p>
+                  El peso de referencia es la media suavizada de tus pesajes: es
+                  el que usa la app para tu objetivo.
                 </p>
               ) : null}
-
+              {weight.windowDays !== null ? (
+                <p>
+                  Calculado sobre los {formatWindow(weight.windowDays)} ·{" "}
+                  {weight.measurementsInWindow} pesajes
+                  {weight.series.length > 1 && weight.totalChangeKg !== null
+                    ? ` · ${formatSigned(weight.totalChangeKg, 1)} kg desde el primero`
+                    : ""}
+                </p>
+              ) : null}
               {/* Si la fase empezó hace poco, decirlo evita que "faltan
                   mediciones" parezca un fallo cuando es la consecuencia
                   correcta de haber cambiado de objetivo. */}
               {phaseClipsHistory ? (
-                <p className="text-muted-foreground mt-1 text-xs">
-                  Tu fase actual empezó el{" "}
-                  <span className="tnum">
-                    {formatShortDate(phaseStartLocalDate!, todayLocalDate)}
-                  </span>
-                  : la tendencia solo usa lo registrado desde entonces.
+                <p>
+                  Tu etapa actual empezó el{" "}
+                  {formatShortDate(phaseStartLocalDate!, todayLocalDate)}: la
+                  tendencia solo usa lo registrado desde entonces.
                 </p>
               ) : null}
             </div>
           </CardContent>
         </Card>
 
+        {/* ── % graso: siempre como cambio, nunca como cifra principal ── */}
+        {fatLine ? (
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Grasa corporal</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <div>
+                <p className="text-2xl font-semibold tracking-tight">
+                  {fatLine.value}
+                </p>
+                <p className="text-muted-foreground tnum text-sm">
+                  {fatLine.detail}
+                </p>
+              </div>
+              {/* Con cuatro lecturas una línea ya parece una tendencia. */}
+              {fatPoints.length >= 5 ? (
+                <TrendSparkline
+                  points={fatPoints}
+                  color="var(--tone-weight)"
+                  minSpan={4}
+                  label={`Cambio de tu % de grasa, ${fatPoints.length} lecturas.`}
+                />
+              ) : null}
+              <p className="text-muted-foreground tnum text-xs">
+                {bodyFat.status === "MIXED_RELIABILITY"
+                  ? "Tus lecturas vienen de métodos distintos, así que no son comparables entre sí. "
+                  : ""}
+                Última lectura: {formatNumber(bodyFat.latestPct ?? 0)} %. La
+                cifra puede fallar varios puntos; lo que sirve es hacia dónde se
+                mueve.
+              </p>
+            </CardContent>
+          </Card>
+        ) : null}
+
         {/* ── Insight cuerpo × rendimiento. Se pinta solo, y solo cuando
              el motor tiene algo defendible que decir. ── */}
         <InsightCard insight={insight} />
+
+        {/* ── En qué etapa estás, tus calorías y tu mantenimiento ── */}
+        <div id="ciclo" className="scroll-mt-4 space-y-3">
+          <CycleCard overview={cycle} />
+          <CompositionCard advisory={cycle.composition} />
+        </div>
 
         {/* ── Objetivo ── */}
         {goal ? (
@@ -314,34 +370,12 @@ export default async function ProgressPage() {
         ) : null}
 
         {/* ── Ajuste calórico: solo propone, nunca aplica solo ── */}
-        <CalorieAdjustmentCard
-          adjustment={calorieAdjustment}
-          todayLocalDate={todayLocalDate}
-        />
-
-        {/* ── Check-in: discreto, y nunca bloquea nada ── */}
-        <CheckInCard
-          checkIn={checkIn}
-          todayLocalDate={todayLocalDate}
-          todayWeightKg={hoy?.weightKg ?? null}
-          goal={editableGoal}
-        />
-
-        {/* ── Curva: historial COMPLETO, aunque la tendencia se acote a la
-             fase actual. Acotar lo que se afirma no es borrar lo que se ve. ── */}
-        {chartSeries.length >= 2 ? (
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Tu curva de peso</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <WeightChart
-                series={chartSeries}
-                todayLocalDate={todayLocalDate}
-              />
-            </CardContent>
-          </Card>
-        ) : null}
+        <div id="calorias" className="scroll-mt-4">
+          <CalorieAdjustmentCard
+            adjustment={calorieAdjustment}
+            todayLocalDate={todayLocalDate}
+          />
+        </div>
 
         {/* ── Cintura: solo si hay algo que enseñar ── */}
         {waist.latestCm !== null ? (
@@ -368,36 +402,15 @@ export default async function ProgressPage() {
           </Card>
         ) : null}
 
-        {/* ── % graso: siempre secundario y siempre con su error ── */}
-        {bodyFat.latestPct !== null ? (
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">% graso estimado</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-1">
-              <p className="tnum text-2xl font-semibold">
-                {bodyFat.changePp === null
-                  ? "—"
-                  : `${formatSigned(bodyFat.changePp, 1)} pp`}
-              </p>
-              <p className="text-muted-foreground text-sm">
-                {bodyFat.status === "DECREASING" ||
-                bodyFat.status === "INCREASING"
-                  ? "Cambio desde tu primera lectura comparable."
-                  : bodyFat.status === "MIXED_RELIABILITY"
-                    ? "Tus lecturas vienen de métodos distintos, así que no son comparables entre sí."
-                    : bodyFat.status === "NOT_INTERPRETABLE"
-                      ? `El cambio es menor de ${formatNumber(bodyFat.minInterpretableChangePp)} puntos, que es el error típico del método.`
-                      : "Hacen falta al menos dos lecturas del mismo método, separadas un mes."}
-              </p>
-              <p className="text-muted-foreground text-xs">
-                Última lectura: {formatNumber(bodyFat.latestPct)} %. Es una
-                estimación, no una medición exacta: lo que sirve es el cambio,
-                no la cifra.
-              </p>
-            </CardContent>
-          </Card>
-        ) : null}
+        {/* ── Check-in: discreto, y nunca bloquea nada ── */}
+        <div id="medidas" className="scroll-mt-4">
+          <CheckInCard
+            checkIn={checkIn}
+            todayLocalDate={todayLocalDate}
+            todayWeightKg={hoy?.weightKg ?? null}
+            goal={editableGoal}
+          />
+        </div>
 
         {/* ── Historial ── */}
         <Card>

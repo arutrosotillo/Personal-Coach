@@ -67,6 +67,7 @@ function cuerpo(
       excludedByReliability: 0,
       spanDays: null,
       measurementsUsed: 0,
+      trendAvailableFrom: null,
     },
     goal:
       goalType === null

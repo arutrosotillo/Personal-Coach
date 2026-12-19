@@ -522,6 +522,8 @@ describe("% graso", () => {
     expect(r.bodyFat.reasonCode).toBe("TOO_FEW_MEASUREMENTS");
     expect(r.bodyFat.latestPct).toBe(18);
     expect(r.bodyFat.latestReliability).toBe("ESTIMATED");
+    // Dice CUÁNDO habrá tendencia, no solo que falta.
+    expect(r.bodyFat.trendAvailableFrom).toBe(addDays(HOY, 28));
     expect(r.bodyFat.changePp).toBeNull();
   });
 

@@ -56,4 +56,4 @@ depender de que el ordenador esté encendido. Plan y arquitectura:
 
 ## Documentación
 
-La especificación completa del producto, motores y fases vive en [`docs/`](docs/): producto, arquitectura, modelo de datos, motores de entrenamiento/nutrición/recuperación, plan de tests, plan de implementación, Coach AI (fase 6) y filosofía del coach.
+La especificación completa del producto, motores y fases vive en [`docs/`](docs/): producto, arquitectura, modelo de datos, motores de entrenamiento/nutrición/recuperación, plan de tests, plan de implementación y filosofía del coach.

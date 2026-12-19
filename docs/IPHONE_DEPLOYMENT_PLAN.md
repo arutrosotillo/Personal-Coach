@@ -1,5 +1,7 @@
 # Personal Coach en el iPhone — auditoría, decisión y plan
 
+> Documento histórico. Lo que dice de OpenAI y Coach AI ya no aplica: se retiró en 2026-12.
+
 > **Estado**: SUPERSEDIDO en parte. El requisito cambió el 2026-08-26: la app
 > NO puede depender del Mac, así que Mac + Tailscale deja de ser arquitectura
 > del producto y queda solo como herramienta de desarrollo. La fase IPHONE.0

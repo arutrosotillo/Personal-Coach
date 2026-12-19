@@ -1,5 +1,7 @@
 # Auditoría final del motor de entrenamiento
 
+> Nota (2026-12): Coach AI se retiró de la app. El §15 y las menciones a `AI_*.md` quedan como registro.
+
 > **Estado: AUDITORÍA. Nada de este documento está implementado.** Es la especificación
 > que debe quedar fijada ANTES de tocar código de F3.3 (mesociclos/deload), F3.4
 > (extensión de progresión) o F6 (Coach AI).

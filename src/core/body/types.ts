@@ -231,8 +231,8 @@ export interface BodyFatAnalysis {
   reasonCode: BodyReasonCode | null;
   confidence: BodyConfidence;
   /**
-   * Cambio en puntos porcentuales entre la primera y la última lectura
-   * COMPARABLES (misma procedencia). El dato principal: el valor absoluto de
+   * Cambio en puntos porcentuales entre las primeras y las últimas lecturas
+   * COMPARABLES (misma procedencia), cada extremo promediado en una semana. El dato principal: el valor absoluto de
    * una estimación de grasa no es un dato clínico y no debe presentarse como
    * tal.
    */
@@ -252,6 +252,11 @@ export interface BodyFatAnalysis {
   excludedByReliability: number;
   spanDays: number | null;
   measurementsUsed: number;
+  /**
+   * Desde qué día podrá haber tendencia si se sigue midiendo igual. Solo cuando
+   * hay lecturas y todavía no bastan: un "faltan datos" sin fecha no dice nada.
+   */
+  trendAvailableFrom: string | null;
 }
 
 /**

@@ -77,6 +77,34 @@ model UserProfile {
   exerciseNotes    ExerciseNote[]
   energyEstimates  EnergyEstimate[]
   equipmentChanges EquipmentChange[]
+  withings         WithingsConnection?
+}
+
+/// Cuenta de Withings de un perfil: de aquí llegan solos el peso y el % graso.
+/// Una por perfil. Desconectar borra la fila; las mediciones ya importadas son
+/// del usuario y se quedan.
+model WithingsConnection {
+  id                   String      @id @default(cuid())
+  profileId            String      @unique
+  profile              UserProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  withingsUserId       String
+  /// Tokens CIFRADOS (AES-256-GCM, clave derivada de AUTH_SECRET). Nunca en
+  /// claro: un volcado de la base no puede dar acceso a los datos de salud.
+  accessTokenEnc       String
+  /// Rota en cada renovación: siempre se guarda el último.
+  refreshTokenEnc      String
+  accessTokenExpiresAt DateTime
+  status               String      @default("ACTIVE") // enum WithingsStatus: ACTIVE | REAUTH_REQUIRED
+  /// Cursor de Withings (segundos unix): lo modificado desde entonces es lo
+  /// nuevo. `null` hasta la primera sincronización completa.
+  lastUpdateCursor     Int?
+  /// Último INTENTO: es también el cerrojo que impide dos a la vez.
+  lastAttemptAt        DateTime?
+  /// Última sincronización que terminó bien.
+  lastSyncAt           DateTime?
+  /// Desde cuándo cuenta la báscula: los pesajes anteriores se ignoran.
+  createdAt            DateTime    @default(now())
+  updatedAt            DateTime    @updatedAt
 }
 
 model Goal {
@@ -183,7 +211,8 @@ model BodyMeasurement {
   /// % graso. SIEMPRE opcional y SIEMPRE una estimación: ni siquiera un DEXA
   /// es una medida directa. No se usa como cifra absoluta en ningún sitio.
   bodyFatPct         Float?
-  /// De dónde sale ese %: enum BodyFatReliability (MEASURED | ESTIMATED).
+  /// De dónde sale ese %: enum BodyFatReliability
+  /// (MEASURED | ESTIMATED | SMART_SCALE).
   /// Sin él, dos lecturas no son comparables y el número no vale para nada.
   /// Obligatorio en la práctica cuando hay `bodyFatPct`; nulo si no lo hay.
   bodyFatReliability String?
@@ -634,6 +663,10 @@ model WorkoutExercise {
   targetRirMin      Int?
   restSeconds       Int
   notes             String?
+  /// No se hizo (o se cortó) por molestias en esta zona: enum PainArea.
+  /// `null` = no hay nada que contar. Sin esto, un ejercicio saltado por dolor
+  /// se leía igual que uno saltado por pereza y bajaba la adherencia.
+  painSkipArea      String?
 
   setLogs SetLog[]
 

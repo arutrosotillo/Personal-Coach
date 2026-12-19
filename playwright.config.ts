@@ -120,10 +120,9 @@ export default defineConfig({
         // E2E necesitan configurarlas igual que producción.
         APP_PASSWORD: E2E_PASSWORD,
         AUTH_SECRET: E2E_AUTH_SECRET,
-        // Coach AI en modo FALSO: los E2E nunca llaman a OpenAI ni necesitan
-        // clave. `OPENAI_API_KEY` se deja vacía a propósito.
-        AI_COACH_FAKE: "1",
-        OPENAI_API_KEY: "",
+        // Vacías aunque tu .env las tenga: un E2E jamás habla con Withings.
+        WITHINGS_CLIENT_ID: "",
+        WITHINGS_CLIENT_SECRET: "",
         // Aquí no hay service worker, y no porque se apague: es `next dev`, y
         // el registro solo ocurre en builds de producción (los estáticos de
         // dev se sirven `must-revalidate` y una cache-first se comería el hot
@@ -144,8 +143,9 @@ export default defineConfig({
         DATABASE_URL: e2eDatabaseUrl(),
         APP_PASSWORD: E2E_PASSWORD,
         AUTH_SECRET: E2E_AUTH_SECRET,
-        AI_COACH_FAKE: "1",
-        OPENAI_API_KEY: "",
+        // Vacías aunque tu .env las tenga: un E2E jamás habla con Withings.
+        WITHINGS_CLIENT_ID: "",
+        WITHINGS_CLIENT_SECRET: "",
         // El service worker NO necesita que se le active nada: es un build de
         // producción, y en producción va siempre.
       },

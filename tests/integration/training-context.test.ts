@@ -10,8 +10,8 @@ import { seedCompletedSessionWithSets } from "./helpers/seed-sessions";
 /**
  * Integración F3.3: qué ve —y qué NO ve— el motor de fatiga.
  *
- * Este repositorio alimenta a la vez la tarjeta de recuperación y el contexto
- * que se le manda a Coach AI, así que un fallo de ÁMBITO aquí no produce un
+ * Este repositorio alimenta la tarjeta de recuperación y el rendimiento que se
+ * enseña en la pantalla de inicio, así que un fallo de ÁMBITO aquí no produce un
  * error: produce un consejo seguro de sí mismo calculado sobre datos que no
  * le corresponden. Los casos de abajo son defectos reales encontrados en
  * revisión independiente, más la decisión de ámbito que se tomó a partir de

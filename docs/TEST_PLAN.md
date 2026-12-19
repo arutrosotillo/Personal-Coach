@@ -41,10 +41,6 @@ Principio: los motores son funciones puras `(inputs) → { valor, explicación, 
 - Export→wipe→import round-trip deep-equal; import corrupto → transacción abortada, DB intacta.
 - Suelo calórico: unit + property — el sistema JAMÁS emite un target por debajo.
 
-## Testing de IA (F6) — sin API real
-
-`FakeCoachAIProvider` con fixtures válidas/inválidas/maliciosas/lentas. Tests de: schemas · context builder (packs correctos por intención, presupuesto de tokens, truncado de notas) · fuga de datos (el payload jamás contiene nombre/email/paths de fotos) · budget-guard (bloqueos; con `AI_ENABLED=false` cero llamadas) · caché por contextHash · falta de API key · fallo/timeout del proveedor · JSON inválido (1 retry + fallback) · filtro POST (respuesta que contradice guardrails → rechazada) · preguntas médicas → derivación · prompt injection en notas/eventos → no obedecida · conversaciones largas (resumen a los 12 mensajes) · borrado de memoria · read-only estricto del chat. Llamadas reales: `test:ai:live`, excluida de los quality gates.
-
 ## Quality gates
 
 `pnpm check` = lint + typecheck + test (unit+integration) + build. E2E aparte (`pnpm test:e2e`). No se desactivan reglas ni se ignoran errores para pasar los checks.

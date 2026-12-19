@@ -1,5 +1,8 @@
 import { AppShell } from "@/components/layout/app-shell";
+import { LinkList } from "@/components/layout/link-list";
+import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
+import { formatLocalDate } from "@/core/dates";
 import { getCurrentProfile } from "@/server/auth/current-user";
 import { listCompletedSessions } from "@/server/repositories/workout.repo";
 
@@ -11,42 +14,35 @@ export default async function HistoryPage() {
 
   return (
     <AppShell>
-      <h1 className="mb-4 text-2xl font-semibold">Historial</h1>
+      <PageHeader
+        title="Historial"
+        back={{ href: "/train", label: "Entrenar" }}
+      />
       {sessions.length === 0 ? (
         <p className="text-muted-foreground">
           Aún no has completado ninguna sesión. Cuando termines un entrenamiento
           aparecerá aquí.
         </p>
       ) : (
-        <ul className="space-y-2">
-          {sessions.map((s) => (
-            <li
-              key={s.id}
-              className="border-border bg-card flex items-center justify-between gap-3 rounded-lg border px-4 py-3"
-            >
-              <div>
-                <p className="font-medium">
-                  {s.templateName}
-                  {/* Sin esto, una sesión de descarga se ve igual que un día
-                      flojo: "10 series" frente a las 16 de siempre, sin nada
-                      que explique por qué. */}
-                  {s.deload ? (
-                    <Badge variant="outline" className="ml-2 align-middle">
-                      Descarga
-                    </Badge>
-                  ) : null}
-                </p>
-                <p className="tnum text-muted-foreground text-xs">
-                  {s.localDate} · semana {s.weekNumber}
-                </p>
-              </div>
-              <p className="tnum text-muted-foreground shrink-0 text-sm">
-                {s.totalSets} series
-                {s.durationMin != null ? ` · ${s.durationMin} min` : ""}
-              </p>
-            </li>
-          ))}
-        </ul>
+        <LinkList
+          items={sessions.map((s) => ({
+            href: `/train/history/${s.id}`,
+            label: s.templateName,
+            detail: `${formatLocalDate(s.localDate)} · ${s.totalSets} series${
+              s.durationMin != null ? ` · ${s.durationMin} min` : ""
+            }`,
+            // Sin esto, una descarga o un día con molestias se ven igual que un
+            // día flojo: menos series que de costumbre y nada que lo explique.
+            badge: (
+              <>
+                {s.deload ? <Badge variant="outline">Descarga</Badge> : null}
+                {s.painSkipped > 0 ? (
+                  <Badge variant="outline">Molestias</Badge>
+                ) : null}
+              </>
+            ),
+          }))}
+        />
       )}
     </AppShell>
   );

@@ -1,7 +1,5 @@
 import { notFound, redirect } from "next/navigation";
 
-import { isCoachConfigured } from "@/ai/config";
-
 import { RegisterServiceWorker } from "@/components/offline/register-sw";
 import { SessionRunner } from "@/components/training/session-runner";
 import {
@@ -46,7 +44,6 @@ export default async function SessionPage({
         session={toClientSession(session)}
         substitution={substitution}
         suggestions={suggestions}
-        coachEnabled={isCoachConfigured()}
       />
     </>
   );

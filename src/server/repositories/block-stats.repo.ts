@@ -1,5 +1,7 @@
 import type { BlockSessionInput } from "@/core/training/block-stats";
+import { effectivePlannedSets } from "@/core/training/pain-skip";
 import { prisma } from "@/server/db";
+import { parsePainArea } from "@/server/repositories/workout.repo";
 
 /**
  * Lecturas de un bloque de entrenamiento, para sus estadísticas. El dueño se
@@ -142,7 +144,12 @@ export async function listBlockSessions(
       equipment: we.exerciseVariant.equipment,
       movementPattern: we.exerciseVariant.exercise.movementPattern,
       ordinal: we.ordinal,
-      plannedSets: we.plannedSets,
+      // Lo saltado por molestias no es una serie pendiente sin hacer.
+      plannedSets: effectivePlannedSets({
+        plannedSets: we.plannedSets,
+        loggedSets: we.setLogs.length,
+        painSkipArea: parsePainArea(we.painSkipArea),
+      }),
       targetRir: we.targetRir,
       sets: we.setLogs.map((l) => ({
         weightKg: l.weightKg,

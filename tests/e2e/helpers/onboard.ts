@@ -45,7 +45,9 @@ export async function onboard(page: Page) {
   await page
     .getByRole("button", { name: /Confirmar y crear mi plan/i })
     .click();
-  await expect(page.getByRole("heading", { name: "Hoy" })).toBeVisible({
+  await expect(
+    page.getByRole("heading", { name: "Hoy", exact: true }),
+  ).toBeVisible({
     timeout: 15_000,
   });
 }

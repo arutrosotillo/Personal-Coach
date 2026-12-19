@@ -81,7 +81,7 @@ Fuente de verdad ejecutable: `prisma/schema.prisma`. Este documento explica las 
 
 ### `bodyFatPct` y `bodyFatReliability`
 
-El onboarding preguntaba el % graso y lo perdía: solo quedaba dentro del JSON de `AlgorithmDecision.inputSnapshot`, que es auditoría y no se consulta como serie. Ahora se guarda en `BodyMeasurement`, siempre acompañado de `bodyFatReliability` (`MEASURED` | `ESTIMATED`, enum en `src/core/enums.ts`).
+El onboarding preguntaba el % graso y lo perdía: solo quedaba dentro del JSON de `AlgorithmDecision.inputSnapshot`, que es auditoría y no se consulta como serie. Ahora se guarda en `BodyMeasurement`, siempre acompañado de `bodyFatReliability` (`MEASURED` | `ESTIMATED` | `SMART_SCALE`, enum en `src/core/enums.ts`).
 
 La procedencia no es un adorno: una báscula de bioimpedancia doméstica tiene un error estándar de 3,1–7,5 puntos porcentuales frente a un modelo de 4 compartimentos, mientras que el **cambio** entre dos lecturas del mismo aparato baja a 1,7–2,6 pp porque el sesgo constante se cancela (Siedler & Tinsley 2023, `doi:10.1017/S0007114522003749`). Sin saber de dónde sale cada lectura no se puede distinguir un caso del otro. El % graso es siempre opcional y siempre una estimación; nunca se presenta como cifra absoluta.
 
@@ -137,9 +137,25 @@ Detalle de comportamiento en `TRAINING_ENGINE.md` §1f. Lo esencial para el mode
 - Migración `20261027120000_equipment_changes`, 100 % aditiva.
 - **Limitación conocida**: volver más tarde al gimnasio anterior es un cambio nuevo; el tramo antiguo de esa máquina no se reconecta solo.
 
-## Decisión: tablas de Coach AI pospuestas a Fase 6
+## Decisión: báscula Withings = `WithingsConnection` + `BodyMeasurement` (2026-12)
 
-`AIConversation`, `AIMessage`, `AISummary`, `AIUsage`, `AIProviderConfig`, `AIMemoryItem` **no** están en la migración inicial. Motivo: solo se referencian entre sí y a `profileId` (sin FKs entrantes desde entidades centrales), así que añadirlas después es una migración aditiva trivial; crearlas hoy sería esquema especulativo. Sus definiciones acordadas viven en `AI_COACH.md` §Modelo de datos. (Revisado explícitamente en F1 frente al plan v2, que las creaba en F1; se eligió la opción más simple.)
+- **Una conexión por perfil**, con los tokens cifrados (AES-256-GCM, clave derivada de `AUTH_SECRET`). Desconectar borra la fila; las mediciones importadas se quedan.
+- **No hay tabla de pesajes de la báscula.** Cada pesaje acaba en `BodyMeasurement`, la fuente única del peso. Si hay varios en un día cuenta el primero (`core/body/withings.ts`), y solo se rellenan huecos: lo anotado a mano no se pisa.
+- **Cuenta desde la conexión** (`createdAt`): los pesajes anteriores no se importan nunca. Reconectar la misma cuenta conserva la fecha; otra cuenta empieza de cero.
+- **Sin webhook**: se sincroniza al abrir la app y con `lastUpdateCursor` llega todo lo acumulado. El cursor avanza después de guardar; repetir una página es inofensivo. `lastAttemptAt` es a la vez el límite de frecuencia y el cerrojo que impide renovar dos veces el mismo token.
+- **% graso**: entra con `bodyFatReliability = SMART_SCALE`, que no se compara con `MEASURED` ni con `ESTIMATED`. Se usa su cambio, comparando la media de los primeros y los últimos 7 días, y solo se afirma con ≥ 28 días y ≥ 2 puntos. No alimenta kcal, macros ni cargas.
+- Una báscula distinta puede marcar unas décimas más o menos: los motores no corrigen ese salto.
+- Migración `20261219130000_withings_connection`, 100 % aditiva.
+
+## Decisión: ejercicio saltado por molestias = `WorkoutExercise.painSkipArea` (2026-12)
+
+- Una columna opcional con la zona (`PainArea`), no una tabla: es una propiedad de ese ejercicio en esa sesión. `null` = no hay nada que contar.
+- Se puede poner, cambiar y quitar durante la sesión (viaja por la outbox) y después de cerrarla. Las series hechas no se tocan.
+- Migración `20261219120000_exercise_pain_skip`, 100 % aditiva.
+
+## Coach AI: sin tablas
+
+Nunca llegó a tener tablas y se retiró en 2026-12.
 
 ## Migraciones y seed
 

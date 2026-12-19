@@ -8,6 +8,9 @@ import {
 } from "@/core/dates";
 import { EQUIPMENT_CHANGE } from "@/core/config/training-config";
 import { loadSegmentOn, splitBySegment } from "@/core/training/equipment";
+import { PainArea } from "@/core/enums";
+import { effectivePlannedSets } from "@/core/training/pain-skip";
+import type { LastPainSkip } from "@/core/training/veto";
 import { prisma } from "@/server/db";
 import { listEquipmentChangePoints } from "@/server/repositories/equipment-change.repo";
 
@@ -89,6 +92,10 @@ async function recentWorkingSetsForVariants(
       reps: { gt: 0 },
       workoutExercise: {
         sessionId: { not: excludeSessionId },
+        // Un ejercicio cortado por molestias no es una exposición: dos series
+        // en vez de cuatro porque dolía el codo no dicen nada de tu fuerza, y
+        // el motor las leía como "sesión incompleta" o como un bajón.
+        painSkipArea: null,
         session: {
           status: "COMPLETED",
           mesocycle: { program: { profileId } },
@@ -202,6 +209,56 @@ async function recentWorkingSetsForVariants(
   return result;
 }
 
+/**
+ * Variantes que la ÚLTIMA vez que tocaban se saltaron por molestias. Si después
+ * se hicieron sin problema, no aparecen: la marca se apaga sola.
+ */
+async function lastPainSkips(
+  profileId: string,
+  variantIds: string[],
+  excludeSessionId: string,
+): Promise<Map<string, LastPainSkip>> {
+  const out = new Map<string, LastPainSkip>();
+  if (variantIds.length === 0) return out;
+  const rows = await prisma.workoutExercise.findMany({
+    where: {
+      exerciseVariantId: { in: variantIds },
+      sessionId: { not: excludeSessionId },
+      session: {
+        status: "COMPLETED",
+        mesocycle: { program: { profileId } },
+      },
+      // Ni marcado ni con series: no se hizo y no se sabe por qué. No cuenta
+      // como "volvió a hacerlo".
+      OR: [{ painSkipArea: { not: null } }, { setLogs: { some: {} } }],
+    },
+    orderBy: [
+      { session: { localDate: "desc" } },
+      { session: { finishedAt: "desc" } },
+      { ordinal: "asc" },
+    ],
+    distinct: ["exerciseVariantId"],
+    select: {
+      exerciseVariantId: true,
+      painSkipArea: true,
+      session: { select: { localDate: true } },
+    },
+  });
+  for (const row of rows) {
+    const area = parsePainArea(row.painSkipArea);
+    if (area === null) continue;
+    out.set(row.exerciseVariantId, { localDate: row.session.localDate, area });
+  }
+  return out;
+}
+
+/** La columna es `String`: un valor que no se reconozca sigue siendo una molestia. */
+export function parsePainArea(value: string | null): PainArea | null {
+  if (value === null) return null;
+  const parsed = PainArea.safeParse(value);
+  return parsed.success ? parsed.data : "OTHER";
+}
+
 export interface ExecutionExercise {
   id: string;
   ordinal: number;
@@ -223,6 +280,10 @@ export interface ExecutionExercise {
   variantName: string;
   equipment: string;
   plannedSets: number;
+  /** Saltado por molestias en ESTA sesión, y en qué zona. */
+  painSkipArea: PainArea | null;
+  /** La última vez que tocaba se saltó por molestias; `null` si no. */
+  lastPainSkip: LastPainSkip | null;
   repRangeMin: number;
   repRangeMax: number;
   targetRir: number;
@@ -305,12 +366,16 @@ export async function getExecutionSession(
   });
   if (!session) return null;
 
-  const lastByVariant = await recentWorkingSetsForVariants(
-    profileId,
-    session.exercises.map((we) => we.exerciseVariantId),
-    session.id,
-    session.localDate,
-  );
+  const variantIds = session.exercises.map((we) => we.exerciseVariantId);
+  const [lastByVariant, painSkips] = await Promise.all([
+    recentWorkingSetsForVariants(
+      profileId,
+      variantIds,
+      session.id,
+      session.localDate,
+    ),
+    lastPainSkips(profileId, variantIds, session.id),
+  ]);
 
   const exercises: ExecutionExercise[] = session.exercises.map((we) => ({
     id: we.id,
@@ -323,6 +388,8 @@ export async function getExecutionSession(
     variantName: we.exerciseVariant.name,
     equipment: we.exerciseVariant.equipment,
     plannedSets: we.plannedSets,
+    painSkipArea: parsePainArea(we.painSkipArea),
+    lastPainSkip: painSkips.get(we.exerciseVariantId) ?? null,
     repRangeMin: we.repRangeMin,
     repRangeMax: we.repRangeMax,
     targetRir: we.targetRir,
@@ -396,12 +463,11 @@ export async function previewTemplateSession(
   if (!template || template.exercises.length === 0) return null;
 
   // Sin sesión que excluir: se mira TODO el historial completado del perfil.
-  const lastByVariant = await recentWorkingSetsForVariants(
-    profileId,
-    template.exercises.map((te) => te.exerciseVariantId),
-    "",
-    onLocalDate,
-  );
+  const variantIds = template.exercises.map((te) => te.exerciseVariantId);
+  const [lastByVariant, painSkips] = await Promise.all([
+    recentWorkingSetsForVariants(profileId, variantIds, "", onLocalDate),
+    lastPainSkips(profileId, variantIds, ""),
+  ]);
 
   return {
     id: "",
@@ -420,6 +486,8 @@ export async function previewTemplateSession(
       variantName: te.exerciseVariant.name,
       equipment: te.exerciseVariant.equipment,
       plannedSets: te.baseSets,
+      painSkipArea: null,
+      lastPainSkip: painSkips.get(te.exerciseVariantId) ?? null,
       repRangeMin: te.repRangeMin,
       repRangeMax: te.repRangeMax,
       targetRir: te.targetRir,
@@ -528,7 +596,16 @@ async function getActiveSessionSummary(profileId: string) {
     },
   });
   if (!s) return null;
-  const totalSets = s.exercises.reduce((a, e) => a + e.plannedSets, 0);
+  const totalSets = s.exercises.reduce(
+    (a, e) =>
+      a +
+      effectivePlannedSets({
+        plannedSets: e.plannedSets,
+        loggedSets: e._count.setLogs,
+        painSkipArea: parsePainArea(e.painSkipArea),
+      }),
+    0,
+  );
   const doneSets = s.exercises.reduce((a, e) => a + e._count.setLogs, 0);
   return {
     id: s.id,
@@ -560,7 +637,79 @@ export async function listCompletedSessions(profileId: string) {
         ? Math.round((s.finishedAt.getTime() - s.startedAt.getTime()) / 60000)
         : null,
     totalSets: s.exercises.reduce((a, e) => a + e._count.setLogs, 0),
+    /** Ejercicios saltados por molestias: una sesión corta con motivo. */
+    painSkipped: s.exercises.filter((e) => e.painSkipArea !== null).length,
   }));
+}
+
+export interface CompletedSessionExercise {
+  id: string;
+  exerciseName: string;
+  variantName: string;
+  plannedSets: number;
+  painSkipArea: PainArea | null;
+  sets: VariantExposureRow[];
+}
+
+export interface CompletedSessionDetail {
+  id: string;
+  templateName: string;
+  localDate: string;
+  deload: boolean;
+  durationMin: number | null;
+  notes: string | null;
+  exercises: CompletedSessionExercise[];
+}
+
+/** Una sesión terminada, ejercicio a ejercicio (detalle del historial). */
+export async function getCompletedSession(
+  profileId: string,
+  sessionId: string,
+): Promise<CompletedSessionDetail | null> {
+  const s = await prisma.workoutSession.findFirst({
+    where: {
+      id: sessionId,
+      status: "COMPLETED",
+      mesocycle: { program: { profileId } },
+    },
+    include: {
+      template: { select: { name: true } },
+      exercises: {
+        orderBy: { ordinal: "asc" },
+        include: {
+          exerciseVariant: {
+            select: { name: true, exercise: { select: { name: true } } },
+          },
+          setLogs: { orderBy: { setNumber: "asc" } },
+        },
+      },
+    },
+  });
+  if (!s) return null;
+  return {
+    id: s.id,
+    templateName: s.template?.name ?? "Sesión",
+    localDate: s.localDate,
+    deload: s.weekKind === "DELOAD",
+    durationMin:
+      s.startedAt && s.finishedAt
+        ? Math.round((s.finishedAt.getTime() - s.startedAt.getTime()) / 60000)
+        : null,
+    notes: s.notes,
+    exercises: s.exercises.map((we) => ({
+      id: we.id,
+      exerciseName: we.exerciseVariant.exercise.name,
+      variantName: we.exerciseVariant.name,
+      plannedSets: we.plannedSets,
+      painSkipArea: parsePainArea(we.painSkipArea),
+      sets: we.setLogs.map((l) => ({
+        setNumber: l.setNumber,
+        weightKg: l.weightKg,
+        reps: l.reps,
+        rir: l.rir,
+      })),
+    })),
+  };
 }
 
 export interface VariantHistorySession {

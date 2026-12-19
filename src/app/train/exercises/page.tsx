@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 
 import { AppShell } from "@/components/layout/app-shell";
+import { PageHeader } from "@/components/layout/page-header";
 import { ExerciseLibrary } from "@/components/training/exercise-library";
 import { getCurrentProfile } from "@/server/auth/current-user";
 import { listLibrary } from "@/server/repositories/exercise-library.repo";
@@ -16,7 +17,10 @@ export default async function ExerciseLibraryPage() {
   const exercises = await listLibrary(profile.id);
   return (
     <AppShell>
-      <h1 className="mb-4 text-2xl font-semibold">Biblioteca de ejercicios</h1>
+      <PageHeader
+        title="Ejercicios"
+        back={{ href: "/train", label: "Entrenar" }}
+      />
       <ExerciseLibrary exercises={exercises} />
     </AppShell>
   );

@@ -6,6 +6,11 @@
 
 @theme inline {
   --color-background: var(--background);
+  --color-tone-weight: var(--tone-weight);
+  --color-tone-strength: var(--tone-strength);
+  --color-tone-food: var(--tone-food);
+  --color-tone-stage: var(--tone-stage);
+  --color-viz-down: var(--viz-2);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-sans);
   --font-mono: var(--font-geist-mono);
@@ -78,6 +83,12 @@
      oscuro (ΔE ≥ 23 en protan, deutan y tritan). No son colores de estado. */
   --viz-1: #c97f05;
   --viz-2: #3b8fd0;
+  /* Color de IDENTIDAD de cada tema (icono y curva), no de estado: que algo
+     sea verde no significa que vaya bien. */
+  --tone-weight: #4aa3e0;
+  --tone-strength: #e09a2b;
+  --tone-food: #5fb98a;
+  --tone-stage: #a78bda;
   --radius: 0.625rem;
   --sidebar: oklch(0.985 0 0);
   --sidebar-foreground: oklch(0.145 0 0);

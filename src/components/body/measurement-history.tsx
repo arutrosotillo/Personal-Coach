@@ -39,7 +39,8 @@ export interface HistoryRow {
 
 const RELIABILITY_LABEL: Record<BodyFatReliability, string> = {
   MEASURED: "DEXA o plicómetro",
-  ESTIMATED: "báscula o estimación",
+  ESTIMATED: "otra báscula o estimación",
+  SMART_SCALE: "báscula Withings",
 };
 
 function toInput(value: number | null): string {
@@ -204,7 +205,7 @@ function ReadRow({
           {row.bodyFatPct !== null ? (
             <span className="text-muted-foreground">
               {" · "}
-              {formatNumber(row.bodyFatPct)} % graso estimado
+              {formatNumber(row.bodyFatPct)} % grasa
             </span>
           ) : null}
         </p>
@@ -335,6 +336,9 @@ function EditRow({
               className="border-input bg-background min-h-11 w-full rounded-md border px-3 text-sm"
             >
               <option value="ESTIMATED">{RELIABILITY_LABEL.ESTIMATED}</option>
+              <option value="SMART_SCALE">
+                {RELIABILITY_LABEL.SMART_SCALE}
+              </option>
               <option value="MEASURED">{RELIABILITY_LABEL.MEASURED}</option>
             </select>
           </div>

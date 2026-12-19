@@ -13,6 +13,7 @@ import {
   emptyOutbox,
   enqueue,
   noteOpKey,
+  painOpKey,
   plannedOpKey,
   setOpKey,
   type Outbox,
@@ -381,7 +382,10 @@ describe("reconcile: notas de ejercicio", () => {
     // tiene dónde pintarse y no debe aparecer en el estado.
     const outbox = enqueue(emptyOutbox(), noteOpKey("var-fantasma"), {
       kind: "SAVE_EXERCISE_NOTE",
-      payload: { exerciseVariantId: "var-fantasma", text: "De otro ejercicio." },
+      payload: {
+        exerciseVariantId: "var-fantasma",
+        text: "De otro ejercicio.",
+      },
     });
     const state = reconcile(
       [ejercicio({ note: null })],
@@ -390,5 +394,42 @@ describe("reconcile: notas de ejercicio", () => {
     );
     expect(state.notes).not.toHaveProperty("var-fantasma");
     expect(state.notes[VARIANTE]).toBeNull();
+  });
+});
+
+describe("saltado por molestias", () => {
+  const rows = { we1: [fila(), fila(), fila()] };
+
+  it("una marca sin enviar sobrevive a un HTML que no la conoce", () => {
+    const outbox = enqueue(emptyOutbox(), painOpKey("we1"), {
+      kind: "SET_PAIN_SKIP",
+      payload: { workoutExerciseId: "we1", area: "ELBOW" },
+    });
+    const r = reconcile(
+      [ejercicio()],
+      snapshot(rows, outbox, { painSkips: { we1: "ELBOW" } }),
+      SESION,
+    );
+    expect(r.painSkips.we1).toBe("ELBOW");
+    expect(r.recovered).toBe(true);
+  });
+
+  it("sin nada pendiente manda el servidor, también para quitarla", () => {
+    const r = reconcile(
+      [ejercicio({ painSkipArea: null })],
+      snapshot(rows, emptyOutbox(), { painSkips: { we1: "ELBOW" } }),
+      SESION,
+    );
+    expect(r.painSkips.we1).toBeNull();
+  });
+
+  it("un cuaderno de una versión anterior, sin marcas, no rompe nada", () => {
+    const r = reconcile(
+      [ejercicio({ painSkipArea: "KNEE" })],
+      snapshot(rows),
+      SESION,
+    );
+    expect(r.painSkips.we1).toBe("KNEE");
+    expect(r.rows.we1).toHaveLength(3);
   });
 });

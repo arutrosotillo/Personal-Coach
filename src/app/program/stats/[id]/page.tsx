@@ -1,14 +1,13 @@
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
 import { AppShell } from "@/components/layout/app-shell";
+import { PageHeader } from "@/components/layout/page-header";
 import {
   blockPeriodLabel,
   BlockStatsSections,
   BlockStructure,
 } from "@/components/training/block-stats/block-stats-view";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { DEFAULT_TIMEZONE, toLocalDate } from "@/core/dates";
 import { getCurrentProfile } from "@/server/auth/current-user";
@@ -36,28 +35,24 @@ export default async function BlockStatsPage({
 
   return (
     <AppShell>
-      <div className="mb-1 flex items-start justify-between gap-2">
-        <h1 className="min-w-0 text-2xl font-semibold">{program.name}</h1>
-        <Button
-          nativeButton={false}
-          render={
-            <Link href={program.isActive ? "/program" : "/program/history"} />
-          }
-          variant="ghost"
-          size="sm"
-          className="min-h-9 shrink-0"
-        >
-          Volver
-        </Button>
-      </div>
-      <p className="text-muted-foreground mb-4 flex flex-wrap items-center gap-2 text-sm">
-        <Badge variant="outline">
-          {program.isActive ? "En curso" : "Archivado"}
-        </Badge>
-        {stats ? (
-          <span className="tnum">{blockPeriodLabel(stats, today)}</span>
-        ) : null}
-      </p>
+      <PageHeader
+        title={program.name}
+        subtitle={
+          <span className="flex flex-wrap items-center gap-2">
+            <Badge variant="outline">
+              {program.isActive ? "En curso" : "Archivado"}
+            </Badge>
+            {stats ? (
+              <span className="tnum">{blockPeriodLabel(stats, today)}</span>
+            ) : null}
+          </span>
+        }
+        back={
+          program.isActive
+            ? { href: "/program", label: "Mi programa" }
+            : { href: "/program/history", label: "Programas anteriores" }
+        }
+      />
 
       {stats ? (
         <BlockStatsSections

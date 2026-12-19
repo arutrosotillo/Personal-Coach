@@ -213,7 +213,7 @@ describe("D · rendimiento cae + fatiga alta → recomendación con números", (
     expect(r.objectiveScore).toBeGreaterThanOrEqual(
       FATIGUE.MIN_OBJECTIVE_SCORE,
     );
-    // La explicación LARGA (la que consume Coach AI) conserva los números.
+    // La explicación LARGA conserva los números.
     expect(r.explanation).toMatch(/2 ejercicios/);
     expect(r.explanation).toMatch(/fatiga ≥4\/5 en 3 de las últimas 4/);
     // El titular que se enseña en pantalla es corto y no repite cada señal.

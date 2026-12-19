@@ -1,11 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import type { CoachProvider } from "@/ai/provider";
 import { onboardingSchema } from "@/core/schemas/onboarding";
 
 import { createTestDatabase } from "./helpers/test-db";
 import { createTestUser } from "./helpers/users";
-import { seedCompletedSessionWithSets } from "./helpers/seed-sessions";
 
 /**
  * `BodyMeasurement` como FUENTE ÚNICA de verdad del seguimiento corporal (B0).
@@ -32,7 +30,7 @@ const { prisma } = await import("@/server/db");
 const { runSeed } = await import("../../prisma/seed/run-seed");
 const { completeOnboarding } =
   await import("@/server/services/onboarding.service");
-const { askCoach } = await import("@/server/services/coach.service");
+const { getBodyProgress } = await import("@/server/services/body.service");
 
 const BASE = {
   sex: "MALE",
@@ -334,7 +332,7 @@ describe("aislamiento: el cuerpo de cada persona es suyo", () => {
 });
 
 describe("DailyCheckIn.weightKg está obsoleta", () => {
-  it("no cuenta como fuente de peso para el contexto del coach", async () => {
+  it("no cuenta como fuente de peso para el seguimiento corporal", async () => {
     // La regresión que este test bloquea: que alguien vuelva a aceptar
     // `DailyCheckIn.weightKg` como peso corporal. Con dos columnas capaces de
     // guardar el peso del mismo día, el motor de tendencia y el de nutrición
@@ -346,34 +344,6 @@ describe("DailyCheckIn.weightKg está obsoleta", () => {
       new Date("2026-07-14T10:00:00Z"),
     );
 
-    // El coach responde NO_DATA sin sesiones y no llegaría a construir el
-    // contexto, que es justo lo que hay que inspeccionar.
-    const programa = await prisma.trainingProgram.findFirstOrThrow({
-      where: { profileId, isActive: true },
-      include: {
-        mesocycles: {
-          include: {
-            templates: {
-              orderBy: { ordinal: "asc" },
-              include: { exercises: { orderBy: { ordinal: "asc" } } },
-            },
-          },
-        },
-      },
-    });
-    const meso = programa.mesocycles[0];
-    const plantilla = meso.templates[0];
-    await seedCompletedSessionWithSets(prisma, {
-      mesocycleId: meso.id,
-      templateId: plantilla.id,
-      variantId: plantilla.exercises[0].exerciseVariantId,
-      localDate: "2026-07-16",
-      sets: [
-        { setNumber: 1, weightKg: 60, reps: 10, rir: 2 },
-        { setNumber: 2, weightKg: 60, reps: 10, rir: 2 },
-      ],
-    });
-
     // Se deja la fuente REAL sin peso...
     await prisma.bodyMeasurement.update({
       where: { profileId_localDate: { profileId, localDate: "2026-07-14" } },
@@ -384,44 +354,13 @@ describe("DailyCheckIn.weightKg está obsoleta", () => {
       data: { profileId, localDate: "2026-07-14", weightKg: 84 },
     });
 
-    // Proveedor falso que captura el contexto EXACTO que habría viajado a
-    // OpenAI. Implementa `generate`, que es el único método de `CoachProvider`:
-    // con cualquier otro nombre la llamada lanza, `runCoach` lo captura y
-    // devuelve ERROR, y el test pasaría sin haber inspeccionado nada.
-    let contexto: string | null = null;
-    const proveedor: CoachProvider = {
-      generate: async (peticion) => {
-        contexto = peticion.contextJson;
-        return {
-          kind: "OK",
-          text: JSON.stringify({
-            headline: "ok",
-            highlights: [],
-            fatigue: null,
-            recommendation: "ok",
-            hypotheses: [],
-          }),
-          model: "fake",
-          inputTokens: 0,
-          outputTokens: 0,
-          estimatedCostUsd: null,
-        };
-      },
-    };
-    await askCoach(
+    // Para la app sigue sin haber peso registrado: es lo único cierto, porque la
+    // fuente única está vacía.
+    const progreso = await getBodyProgress(
       profileId,
-      { task: "WEEKLY" },
-      proveedor,
       new Date("2026-07-20T10:00:00Z"),
     );
-
-    // Que el proveedor se llamara de verdad: sin esto el resto del test se
-    // cumpliría de forma vacía sobre una cadena vacía.
-    expect(contexto).not.toBeNull();
-
-    // El coach tiene que seguir creyendo que NO hay peso registrado: es lo
-    // único cierto, porque la fuente única está vacía.
-    const enviado = JSON.parse(contexto!) as { notAvailable: string[] };
-    expect(enviado.notAvailable).toContain("peso corporal actual");
+    expect(progreso.analysis.weight.latestKg).toBeNull();
+    expect(progreso.chartSeries).toHaveLength(0);
   });
 });

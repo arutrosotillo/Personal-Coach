@@ -5,6 +5,7 @@ import {
   toLocalDate,
   weekIndexSince,
 } from "@/core/dates";
+import type { PainArea } from "@/core/enums";
 import type {
   LogSetData,
   SessionFeedbackData,
@@ -306,6 +307,33 @@ export async function setPlannedSets(
 }
 
 /**
+ * Marca un ejercicio como saltado por molestias (`area`) o quita la marca
+ * (`null`). Las series que ya estuvieran hechas se conservan.
+ *
+ * Vale también para una sesión YA TERMINADA: quien corta un ejercicio porque le
+ * duele el codo no siempre se acuerda de decírselo a la app en ese momento. No
+ * reabre ni recalcula nada de la sesión —`weekKind` se decidió al cerrarla—;
+ * solo cambia lo que los motores leen a partir de ahora.
+ */
+export async function setPainSkip(
+  profileId: string,
+  workoutExerciseId: string,
+  area: PainArea | null,
+) {
+  const { count } = await prisma.workoutExercise.updateMany({
+    where: {
+      id: workoutExerciseId,
+      session: {
+        status: { in: ["IN_PROGRESS", "COMPLETED"] },
+        mesocycle: { program: { profileId } },
+      },
+    },
+    data: { painSkipArea: area },
+  });
+  if (count === 0) throw new SessionNotInProgressError();
+}
+
+/**
  * Sustituye manualmente el ejercicio (variante) de un WorkoutExercise y borra
  * las series ya registradas (pertenecían a la variante anterior).
  *
@@ -357,6 +385,8 @@ export async function substituteExercise(
       where: { id: we.id },
       data: {
         exerciseVariantId: variant.id,
+        // La marca era del ejercicio anterior, no del que lo sustituye.
+        painSkipArea: null,
         targetRir,
         // Si la seguridad sube el RIR, el rango que había deja de describirlo.
         targetRirMin: targetRir === we.targetRir ? we.targetRirMin : null,
@@ -383,6 +413,10 @@ export async function substituteExercise(
  *      auto-certificaba indefinidamente y la señal de sesiones acortadas —la
  *      que debería estar sonando— desaparecía para siempre.
  *
+ * Lo saltado por molestias no cuenta en NINGUNA de las dos cuentas: ni como
+ * ejercicio que abandonaste (2) ni como volumen recortado (3). Que te duela el
+ * codo no es estar descargando.
+ *
  * El denominador sale del SNAPSHOT de la sesión, no de la plantilla viva:
  * `max(plannedSets, baseSets)` sobre los ejercicios que la sesión tenía al
  * arrancar. Con la plantilla viva fallaba en los dos sentidos — quien hace la
@@ -396,10 +430,11 @@ async function isExecutedDeload(
   profileId: string,
   recomendada: boolean,
 ): Promise<boolean> {
-  const ejercicios = await tx.workoutExercise.findMany({
+  const todos = await tx.workoutExercise.findMany({
     where: { sessionId: session.id },
     select: {
       plannedSets: true,
+      painSkipArea: true,
       exerciseVariantId: true,
       _count: {
         select: {
@@ -410,6 +445,7 @@ async function isExecutedDeload(
       },
     },
   });
+  const ejercicios = todos.filter((e) => e.painSkipArea === null);
   if (ejercicios.length === 0) return false;
 
   // 2 · ¿pasaste por la sesión, o te fuiste?
@@ -443,10 +479,18 @@ async function isExecutedDeload(
   const baseByVariant = new Map(
     base.map((b) => [b.exerciseVariantId, b.baseSets]),
   );
-  const enLaSesion = ejercicios.reduce(
-    (t, e) =>
-      t + Math.max(e.plannedSets, baseByVariant.get(e.exerciseVariantId) ?? 0),
-    0,
+  const previstasDe = (lista: typeof todos) =>
+    lista.reduce(
+      (t, e) =>
+        t +
+        Math.max(e.plannedSets, baseByVariant.get(e.exerciseVariantId) ?? 0),
+      0,
+    );
+  const enLaSesion = previstasDe(ejercicios);
+  // Lo que se saltó por molestias sale también del volumen habitual del día,
+  // que se compara con lo que SÍ se podía hacer.
+  const saltadasPorMolestias = previstasDe(
+    todos.filter((e) => e.painSkipArea !== null),
   );
   const previas = templateId
     ? await tx.workoutSession.findMany({
@@ -462,8 +506,9 @@ async function isExecutedDeload(
         select: { exercises: { select: { plannedSets: true } } },
       })
     : [];
-  const habitual = previas.map((x) =>
-    x.exercises.reduce((t, e) => t + e.plannedSets, 0),
+  const habitual = previas.map(
+    (x) =>
+      x.exercises.reduce((t, e) => t + e.plannedSets, 0) - saltadasPorMolestias,
   );
   const prescritas = Math.max(enLaSesion, ...habitual, 0);
   const registradas = ejercicios.reduce((t, e) => t + e._count.setLogs, 0);
@@ -798,6 +843,12 @@ export async function applySyncOps(
         throw new SessionNotInProgressError();
       } else if (op.kind === "LOG_SET") {
         await logSet(profileId, op.payload);
+      } else if (op.kind === "SET_PAIN_SKIP") {
+        await setPainSkip(
+          profileId,
+          op.payload.workoutExerciseId,
+          op.payload.area,
+        );
       } else {
         await setPlannedSets(
           profileId,

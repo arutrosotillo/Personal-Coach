@@ -62,7 +62,9 @@ test("nota de ejercicio: se apunta en la sesión, se lee, se edita y se borra", 
   const segundoEjercicio = await ejercicioActual(page);
   expect(segundoEjercicio).not.toBe(primerEjercicio);
   await expect(page.getByText("Asiento en el 4, agarre neutro")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "+ Añadir nota" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "+ Añadir nota" }),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Anterior", exact: true }).click();
 
   // Editarla sin salir de la sesión.

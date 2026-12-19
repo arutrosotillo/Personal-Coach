@@ -3,7 +3,7 @@ import { estimateOneRepMax } from "@/core/training/e1rm";
 import type { PrismaClient } from "@/generated/prisma/client";
 
 /**
- * Historial FICTICIO de 8 semanas para probar Coach AI y F3.3 sin esperar
+ * Historial FICTICIO de 8 semanas para probar F3.3 sin esperar
  * meses de datos reales.
  *
  * Seguridad (esto escribe en tu base de datos):

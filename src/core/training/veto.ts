@@ -1,3 +1,6 @@
+import type { PainArea } from "@/core/enums";
+import { formatLocalDate } from "@/core/dates";
+import { PAIN_AREA_TEXT } from "@/core/training/pain-skip";
 import type {
   ProgressionSignal,
   ProgressionSuggestion,
@@ -24,8 +27,37 @@ import type {
  * acabaría contando como evidencia de fatiga.
  */
 
-export type RecoveryVeto =
-  { kind: "JOINT_PAIN"; message: string } | { kind: "DELOAD"; message: string };
+export interface RecoveryVeto {
+  /**
+   * `JOINT_PAIN` y `DELOAD` son de la sesión entera; `PAIN_SKIP` es de UN
+   * ejercicio: el que la última vez se saltó por molestias.
+   */
+  kind: "JOINT_PAIN" | "DELOAD" | "PAIN_SKIP";
+  message: string;
+}
+
+const CLOSING: Record<RecoveryVeto["kind"], string> = {
+  JOINT_PAIN: "El dolor manda sobre cualquier otra señal.",
+  PAIN_SKIP: "Si vuelve a molestar, baja el peso o déjalo: no pasa nada.",
+  DELOAD: "Subir carga mientras acumulas fatiga es justo lo que la alarga.",
+};
+
+/** La última vez que tocaba este ejercicio se saltó por molestias. */
+export interface LastPainSkip {
+  localDate: string;
+  area: PainArea;
+}
+
+/** Al volver a un ejercicio que se saltó por dolor, no se sube la carga. */
+export function painSkipVeto(
+  last: LastPainSkip | null | undefined,
+): RecoveryVeto | null {
+  if (!last) return null;
+  return {
+    kind: "PAIN_SKIP",
+    message: `La última vez (${formatLocalDate(last.localDate)}) lo saltaste por molestias en ${PAIN_AREA_TEXT[last.area].inSentence}.`,
+  };
+}
 
 /** Acciones que añaden estímulo y que, por tanto, el veto suspende. */
 const VETOABLE = new Set(["INCREASE_LOAD"]);
@@ -51,11 +83,7 @@ export function applyRecoveryVeto(
     suggestedReps: suggestion.setTargets
       ? Math.min(...suggestion.setTargets)
       : suggestion.suggestedReps,
-    explanation: `${veto.message} Así que hoy no te subo la carga: quédate en ${hold} kg. ${
-      veto.kind === "JOINT_PAIN"
-        ? "El dolor manda sobre cualquier otra señal."
-        : "Subir carga mientras acumulas fatiga es justo lo que la alarga."
-    }`,
+    explanation: `${veto.message} Así que hoy no te subo la carga: quédate en ${hold} kg. ${CLOSING[veto.kind]}`,
     signals: [...suggestion.signals, original],
   };
 }

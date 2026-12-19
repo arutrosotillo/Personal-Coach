@@ -1,9 +1,8 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { AppShell } from "@/components/layout/app-shell";
+import { PageHeader } from "@/components/layout/page-header";
 import { ArchivedPrograms } from "@/components/training/archived-programs";
-import { Button } from "@/components/ui/button";
 import { DEFAULT_TIMEZONE, toLocalDate } from "@/core/dates";
 import { formatShortDate } from "@/lib/body-labels";
 import { getCurrentProfile } from "@/server/auth/current-user";
@@ -38,18 +37,10 @@ export default async function ProgramHistoryPage() {
 
   return (
     <AppShell>
-      <div className="mb-4 flex items-center justify-between gap-2">
-        <h1 className="text-2xl font-semibold">Programas anteriores</h1>
-        <Button
-          nativeButton={false}
-          render={<Link href="/program" />}
-          variant="ghost"
-          size="sm"
-          className="min-h-9"
-        >
-          Volver
-        </Button>
-      </div>
+      <PageHeader
+        title="Programas anteriores"
+        back={{ href: "/program", label: "Mi programa" }}
+      />
       <ArchivedPrograms
         programs={archived.map((p) => ({
           id: p.id,

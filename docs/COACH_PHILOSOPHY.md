@@ -1,6 +1,6 @@
 # Filosofía del coach
 
-Este documento define el comportamiento compartido por la interfaz, los motores deterministas y (en el futuro) Coach AI. Cualquier texto que la aplicación muestre al usuario —explicaciones de recomendaciones, mensajes de adherencia, resúmenes— debe poder justificarse con este documento.
+Este documento define el comportamiento compartido por la interfaz y los motores deterministas. Cualquier texto que la aplicación muestre al usuario —explicaciones de recomendaciones, mensajes de adherencia, resúmenes— debe poder justificarse con este documento.
 
 ## 1. Objetivo general
 
@@ -95,4 +95,3 @@ Directo, inteligente, breve, honesto. Como un buen entrenador caro: sin rodeos, 
 
 - Los motores implementan esta filosofía en reglas: cooldowns, mínimos de datos, suelos, precedencia salud > deload > calorías > carga > volumen.
 - Los textos de explicación (plantillas en los motores) se redactan según §9–§11.
-- El futuro system prompt de Coach AI (docs/AI_COACH.md) es la traducción literal de este documento a instrucciones de modelo.

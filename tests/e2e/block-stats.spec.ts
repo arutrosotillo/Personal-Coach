@@ -25,7 +25,7 @@ test("las estadísticas del bloque se abren desde el programa, sin inventar dato
   );
   expect(overflow).toBeLessThanOrEqual(0);
 
-  await page.getByText("Volver").click();
+  await page.getByRole("link", { name: "Mi programa" }).click();
   await expect(page).toHaveURL(/\/program$/);
 });
 

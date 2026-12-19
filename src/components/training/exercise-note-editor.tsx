@@ -149,7 +149,7 @@ export function ExerciseNoteEditor({
       onClick={open}
       aria-label={`Editar mi nota sobre ${exerciseName}`}
       className={cn(
-        "border-primary/40 bg-primary/5 focus-visible:ring-ring/50 w-full rounded-lg border px-3 py-2 text-left focus-visible:ring-2 focus-visible:outline-none",
+        "bg-primary/10 focus-visible:ring-ring/50 w-full rounded-2xl px-4 py-3 text-left focus-visible:ring-2 focus-visible:outline-none",
         className,
       )}
     >

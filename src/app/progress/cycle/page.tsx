@@ -3,6 +3,7 @@ import Link from "next/link";
 import { CycleFlow } from "@/components/cycles/cycle-flow";
 import { CycleSummaryView } from "@/components/cycles/cycle-summary-view";
 import { AppShell } from "@/components/layout/app-shell";
+import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { getCurrentProfile } from "@/server/auth/current-user";
@@ -50,17 +51,10 @@ export default async function CyclePage() {
 
   return (
     <AppShell>
-      <div className="mb-4">
-        <Link
-          href="/progress"
-          className="text-muted-foreground text-sm underline underline-offset-4"
-        >
-          ← Progreso
-        </Link>
-        <h1 className="mt-2 text-2xl font-semibold">
-          {close ? "Finalizar ciclo" : "Empezar un ciclo"}
-        </h1>
-      </div>
+      <PageHeader
+        title={close ? "Finalizar ciclo" : "Empezar un ciclo"}
+        back={{ href: "/progress", label: "Progreso" }}
+      />
       <CycleFlow
         todayLocalDate={defaults.todayLocalDate}
         close={close}

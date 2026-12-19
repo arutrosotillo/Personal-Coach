@@ -108,10 +108,11 @@ test("llegar al peso objetivo: lo dice con la media, no cambia nada y deja segui
     .filter({ hasText: "Semana 2" });
   await expect(ciclo.getByText("Definición")).toBeVisible();
 
-  // Y en "Hoy", el mismo peso de referencia junto al de hoy.
+  // Y en "Hoy", la etapa con el objetivo nuevo.
   await page.goto("/");
-  const hoy = page
+  const etapa = page
     .locator('[data-slot="card"]')
-    .filter({ hasText: "Tu peso de hoy" });
-  await expect(hoy.getByText("Peso de referencia")).toBeVisible();
+    .filter({ hasText: "Tu etapa" });
+  await expect(etapa.getByText("Definición")).toBeVisible();
+  await expect(etapa.getByText("Peso objetivo: 80,0 kg")).toBeVisible();
 });
